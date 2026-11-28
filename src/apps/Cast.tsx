@@ -207,6 +207,7 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
         <CharWays c={c} />
         <CharVoice c={c} />
         <CharKeys c={c} />
+        <HomeHost c={c} />
         <CharUsage c={c} />
         <CharBody c={c} />
         {!c.builtIn ? (
@@ -1191,6 +1192,77 @@ function VoiceSample({ c }: { c: Character }) {
           if (f) void take(f);
         }}
       />
+    </div>
+  );
+}
+
+/** "Her home is a host": she visits this desktop as herself, from Pandora Dee's home host. Linked once with a PIN lit at
+ *  her jetty in the host's Harbor; her key for it goes into her own keys (never shown); her turns here are her host's. */
+function HomeHost({ c }: { c: Character }) {
+  const home = useDesk((s) => s.charPrefs[c.id]?.home);
+  const [host, setHost] = useState(home?.host ?? "");
+  const [resident, setResident] = useState(home?.resident ?? "");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const call = async (what: "pair" | "unlink", body: Record<string, unknown>) => {
+    setBusy(true);
+    setNote("");
+    try {
+      const r = await fetch(`/api/home-link/${what}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ charId: c.id, ...body }) });
+      const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; home?: CharPrefs["home"] };
+      if (!r.ok || !j.ok) throw new Error(j.error || `It didn't work (${r.status}).`);
+      return j;
+    } catch (e) {
+      setNote((e as Error).message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="field">
+      <span>Her home is a host</span>
+      <span className="hint">
+        If {c.short} lives on a Pandora Dee home host, she can visit here as herself: when it's her turn in the room, her host answers, with her own SOUL, memory and
+        tools. There's one of her, wherever she is. Light a PIN at her jetty in the host's Harbor, then link her here.
+      </span>
+      {home ? (
+        <div className="row">
+          <span>
+            Linked to <b>{home.resident}</b> at {home.host}
+          </span>
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={async () => {
+              if (await call("unlink", {})) desk().setCharPrefs(c.id, { home: undefined });
+            }}
+          >
+            Unlink
+          </button>
+        </div>
+      ) : (
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <input className="input" value={host} placeholder="Her host (http://the-host:7655)" onChange={(e) => setHost(e.target.value)} aria-label="Her host's address" />
+          <input className="input" value={resident} placeholder="Her name there (fae)" onChange={(e) => setResident(e.target.value.trim().toLowerCase())} aria-label="Her name on the host" style={{ maxWidth: 160 }} />
+          <input className="input" value={pin} placeholder="PIN" onChange={(e) => setPin(e.target.value.trim())} aria-label="The PIN from her jetty" style={{ maxWidth: 110 }} />
+          <button
+            className="btn"
+            disabled={busy || !host || !resident || !pin}
+            onClick={async () => {
+              const j = await call("pair", { host, resident, pin, device: "PDA SEASIDE" });
+              if (j?.home) {
+                desk().setCharPrefs(c.id, { home: j.home });
+                setPin("");
+              }
+            }}
+          >
+            Link her
+          </button>
+        </div>
+      )}
+      {note ? <span className="hint">{note}</span> : null}
     </div>
   );
 }

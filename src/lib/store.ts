@@ -324,6 +324,9 @@ export type OutsideMail = { id: string; source: "discord" | "vector"; chatId: st
 
 export type CharPrefs = {
   look: Look;
+  /** Her home is a host (Pandora Dee's home host): she visits this desktop as herself, and her turns here are answered
+   *  by her one loop at home, with her own SOUL, memory and tools (server/homeLink.mjs). Her key for it is in her own keys. */
+  home?: { host: string; resident: string; as?: string };
   connection?: string;
   model?: string;
   temperature?: number;
