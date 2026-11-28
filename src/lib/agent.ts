@@ -34,6 +34,7 @@ import { loadPlans, plansLine } from "./plans.ts";
 import { findThreads, maybePuzzle, nextFlag, passOver, readWatcher, watcherLine, WATCHER_FILE } from "./watcher.ts";
 import type { Role } from "./flood.ts";
 import { currentChat } from "./chats.ts";
+import { roomName } from "./rooms.ts";
 import { compact, shouldCompact } from "./context.ts";
 import { fitTurns, isCtxError, learnLimit, learnedLimit, sizeOf } from "./ctxfit.ts";
 import { missedNote, missedTool } from "./missedTool.ts";
@@ -246,11 +247,39 @@ function kindOf(opts: TurnOpts): UsageKind {
   return opts.helper ? "helper" : "reply";
 }
 
+/** A turn for a character whose home is a host: the room's recent lines go to her host, and what she says comes back.
+ *  Her bridges (Vector, Discord) are her host's own, so here she speaks only in the room. */
+async function homeTurn(me: Character, home: { host: string; resident: string }, opts: TurnOpts): Promise<TurnResult> {
+  const s = desk();
+  // games, bridges and quiet helper turns (journal, digests) are hers at home: here she only speaks in the room
+  if (opts.game || opts.silent || opts.helper || (opts.replyTo?.source && opts.replyTo.source !== "desk")) return { text: "", ok: true };
+  const history = (opts.history ?? s.messages).filter((m) => !m.pass && !m.quiet && m.kind !== "notice" && m.text.trim());
+  const lines = history.slice(-40).map((m) => ({ me: m.who === me.id, name: m.who === me.id ? me.short : m.name, text: m.text }));
+  if (opts.instruction) lines.push({ me: false, name: "The desk", text: opts.instruction });
+  if (!lines.length || lines[lines.length - 1].me) return { text: "", ok: true };
+  setBusy(me.id, "thinking");
+  try {
+    const r = await fetch("/api/home-link/turn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ charId: me.id, host: home.host, resident: home.resident, place: "PDA SEASIDE", room: roomName(desk().roomId), lines }) });
+    const j = (await r.json().catch(() => ({}))) as { ok?: boolean; text?: string; error?: string };
+    if (!j.ok || !j.text?.trim()) {
+      s.post({ kind: "notice", who: "desk", name: "Desk", text: `${me.short} can't answer from home right now. ${j.error || ""}`.trim(), source: "desk", error: true });
+      return { text: "", ok: false };
+    }
+    s.post({ kind: "character", who: me.id, name: me.short, text: j.text, source: "desk" });
+    return { text: j.text, ok: true };
+  } finally {
+    setBusy(me.id, null);
+  }
+}
+
 async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
   const s = desk();
   if (s.toddler) throw new Error("The AI is resting: toddler mode is on.");
   // voiced from outside (through the inbound API): they speak when they're spoken for, never on a model here
   if (me.outside) return { text: "", ok: true };
+  // her home is a host: her one loop there answers, as herself (never a copy of her here)
+  const home = s.charPrefs[me.id]?.home;
+  if (home) return homeTurn(me, home, opts);
   const room = s.roomCharacters();
   const signal = opts.signal ?? controller!.signal;
   const history = opts.history ?? s.messages;

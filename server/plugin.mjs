@@ -57,6 +57,7 @@ import { createHash } from "node:crypto";
 import { checkUpdates, download } from "./upstreams.mjs";
 import * as aicordAuth from "./oauth.mjs";
 import { findCurl, findPython, forgetPrograms } from "./programs.mjs";
+import { createHomeLink } from "./homeLink.mjs";
 
 const MIME = {
   html: "text/html; charset=utf-8",
@@ -166,6 +167,7 @@ export function deskServer() {
   const deskPorts = new Set();
   const vecmem = createVecMem({ dataDir: () => dataDir });
   const residentKeys = createResidentKeys({ dataDir: () => dataDir });
+  const homeLink = createHomeLink({ keys: residentKeys });
   const bodies = createBodies({ dataDir: () => dataDir });
   // real terminals (terminal.mjs): node-pty is loaded only when one is opened, so SEASIDE still runs without it
   let ptySpawn = null;
@@ -474,6 +476,25 @@ export function deskServer() {
           // two ways (sync), or the old one-way mirror for anything that still asks for it
           return send(res, 200, b.sync ? bodies.sync(id, b.files ?? {}) : bodies.write(id, b.files ?? {}));
         }
+        return send(res, 404, { error: "Not found" });
+      } catch (e) {
+        return send(res, e.status || 500, { error: e.message });
+      }
+    }
+    // a character whose home is a host (homeLink.mjs): linked with a PIN from her jetty (on this computer, or over
+    // Tailscale's https); her turns in the room are asked of her host by this server, with her own key, which no page sees
+    if (parts[0] === "home-link") {
+      try {
+        if (!fromOwnPage(req)) return send(res, 403, { error: PAGES_ONLY });
+        if (m === "GET" && parts[1]) return send(res, 200, { linked: homeLink.linked(decodeURIComponent(parts[1])) });
+        if (m !== "POST") return send(res, 404, { error: "Not found" });
+        const b = JSON.parse((await readBody(req, 600_000)).toString("utf8") || "{}");
+        const charId = String(b.charId || "");
+        if (!charId) return send(res, 400, { error: "Which character?" });
+        if (parts[1] === "turn") return send(res, 200, await homeLink.turn({ ...b, charId }));
+        if (!(onThisPc(req) || viaTailnet(req))) return send(res, 403, { error: "A character is linked to her home on the desktop's own computer, or over Tailscale's https." });
+        if (parts[1] === "pair") return send(res, 200, await homeLink.pair({ ...b, charId }));
+        if (parts[1] === "unlink") return send(res, 200, homeLink.unlink(charId));
         return send(res, 404, { error: "Not found" });
       } catch (e) {
         return send(res, e.status || 500, { error: e.message });
