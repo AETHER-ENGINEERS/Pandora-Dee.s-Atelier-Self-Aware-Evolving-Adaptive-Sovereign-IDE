@@ -279,6 +279,21 @@ export function createTheater({ vaultDir }) {
     return { shelf: to || path.basename(target), folder: to ? path.basename(target) : "" };
   }
 
+  /** Rename a folder. Windows won't while something has a file in it open (a video playing, a thumbnail being made), so
+   *  it's tried again for a moment, and when it still can't, the reason is said plainly. */
+  function renameDir(from, target) {
+    for (let i = 0; ; i++) {
+      try {
+        fs.renameSync(from, target);
+        return;
+      } catch (e) {
+        if (!["EPERM", "EBUSY", "EACCES"].includes(e?.code)) throw e;
+        if (i >= 6) throw fail(409, "Something is using that folder right now (a video playing from it, or a picture being made). Stop it, or wait a moment, and try again.");
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+      }
+    }
+  }
+
   /** A show or season folder on a vault shelf, renamed where it is (collections and where it came from follow). */
   function renameFolder(shelf, rel, name) {
     if (!rel) return renameShelf(shelf, name);
@@ -289,7 +304,7 @@ export function createTheater({ vaultDir }) {
     const target = path.join(path.dirname(from), n);
     if (target === from) return { folder: rel };
     if (fs.existsSync(target) && target.toLowerCase() !== from.toLowerCase()) throw fail(409, `There's a folder called ${n} there already.`);
-    fs.renameSync(from, target);
+    renameDir(from, target);
     const parent = rel.split("/").slice(0, -1).join("/");
     const nrel = parent ? `${parent}/${n}` : n;
     const m = readMeta();
@@ -312,7 +327,7 @@ export function createTheater({ vaultDir }) {
     const target = path.join(root(), n);
     if (target === from) return { shelf: n };
     if (fs.existsSync(target) && target.toLowerCase() !== from.toLowerCase()) throw fail(409, `There's a shelf called ${n} already; add this one to it instead.`);
-    fs.renameSync(from, target);
+    renameDir(from, target);
     const m = readMeta();
     rekey(m, shelf, n);
     for (const l of m.links) if (l.shelf === shelf) l.shelf = n;

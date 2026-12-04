@@ -173,12 +173,19 @@ export function Visualizer({ big = false }: { big?: boolean }) {
           setNote(`Milkdrop couldn't start (${e instanceof Error ? e.message : e}).`);
         }
       })();
+      // dragging a window edge fires this dozens of times a second, and each one re-makes the canvas and every
+      // Milkdrop buffer (enough to freeze the page and stutter the sound), so it's done once the edge stops moving
+      let settle = 0;
       const ro = new ResizeObserver(() => {
-        size = fit();
-        viz?.setRendererSize(size.w, size.h);
+        window.clearTimeout(settle);
+        settle = window.setTimeout(() => {
+          size = fit();
+          viz?.setRendererSize(size.w, size.h);
+        }, 180);
       });
       ro.observe(cv);
       return () => {
+        window.clearTimeout(settle);
         stopped = true;
         ctl.current = null;
         cancelAnimationFrame(raf);
