@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, FileDown, FileUp, HardDrive, MonitorPlay, MonitorSmartphone, Library, Network, PanelLeft, Smartphone, Tv, Download, Film, Copy, ExternalLink, Link2, Folder, FolderInput, FolderOpen, FolderPlus, ListMusic, ListPlus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Repeat, Search, Shuffle, Star, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, FileDown, FileUp, HardDrive, Maximize, Minimize, MonitorPlay, MonitorSmartphone, Library, Network, PanelLeft, Smartphone, Tv, Download, Film, Copy, ExternalLink, Link2, Folder, FolderInput, FolderOpen, FolderPlus, ListMusic, ListPlus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Repeat, Search, Shuffle, Star, Trash2, Upload, X } from "lucide-react";
 import { desk, useDesk } from "../lib/store.ts";
 import { baseName, downloadToDevice, fileApi, pickInExplorer, rawUrl } from "../lib/explorer.ts";
 import { KINDS, kindOf, placeIn, type Kind } from "../lib/videoKinds.ts";
@@ -37,8 +37,10 @@ import { QUEUE_WHERE, WHERE_LABEL, placeInQueue, type QueueWhere } from "../lib/
 import { useWidth } from "../ui/hooks.ts";
 import { allowed, blockedBecause } from "../lib/privacy.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { JellyfinPanel } from "./TheaterJellyfin.tsx";
+import { canFullscreen, toggleFullscreen, useFullscreenQuiet } from "../lib/idleCursor.ts";
 
-const ALL = "\u0000all", FAVS = "\u0000favs", LIST = "\u0000list:", DEV = "\u0000device:", COL = "\u0000col:", KIND = "\u0000kind:", SHARED = "\u0000shared";
+const ALL = "\u0000all", FAVS = "\u0000favs", LIST = "\u0000list:", DEV = "\u0000device:", COL = "\u0000col:", KIND = "\u0000kind:", SHARED = "\u0000shared", JF = "\u0000jellyfin";
 const KIND_ICON: Record<Kind, React.ReactNode> = { movie: <Clapperboard size={14} />, series: <Tv size={14} />, recording: <MonitorPlay size={14} />, unknown: <Film size={14} /> };
 const OPEN_KEY = "pdd-theater-open";
 /** Which of the sidebar's sections are open (each device remembers its own). */
@@ -180,6 +182,7 @@ export function TheaterApp() {
     const t = window.setInterval(look, 15_000);
     return () => window.clearInterval(t);
   }, []);
+  const [jfVideos, setJfVideos] = useState<Video[]>([]);
   const [devVideos, setDevVideos] = useState<{ path: string; videos: Video[]; busy: boolean; error: string } | null>(null);
   const onDevice = shelf.startsWith(DEV) ? shelf.slice(DEV.length) : "";
   useEffect(() => {
@@ -485,10 +488,11 @@ export function TheaterApp() {
   // what the player steps through: the shuffled order while one is playing shuffled, otherwise what's shown
   // (an order holds any video it was given, from whichever shelf: queued ones stay while you browse elsewhere)
   const queue = useMemo(() => {
+    if (shelf === JF) return jfVideos;
     if (!order) return shown;
     const byId = new Map([...(lib?.videos ?? []), ...(devVideos?.videos ?? []), ...shown].map((v) => [v.id, v]));
     return order.map((id) => byId.get(id)).filter((v): v is Video => Boolean(v));
-  }, [order, shown, lib, devVideos]);
+  }, [order, shown, lib, devVideos, shelf, jfVideos]);
 
   // thumbnails for the ones still without, a few at a time as the list changes
   useEffect(() => {
@@ -532,7 +536,7 @@ export function TheaterApp() {
     if (!n) desk().say("Those aren't videos the Theatre keeps (mp4, mov, webm, mkv…).");
   };
 
-  const current = playing ? (lib?.videos.find((v) => v.id === playing) ?? devVideos?.videos.find((v) => v.id === playing) ?? (loose?.id === playing ? loose : null)) : null;
+  const current = playing ? (lib?.videos.find((v) => v.id === playing) ?? devVideos?.videos.find((v) => v.id === playing) ?? jfVideos.find((v) => v.id === playing) ?? (loose?.id === playing ? loose : null)) : null;
 
   /** Put videos in what plays: next, last, or after the rest of this season (its folder) (lib/queueOps.ts). A video
    *  already further on moves rather than playing twice. With nothing playing, they play. */
@@ -592,6 +596,7 @@ export function TheaterApp() {
     <nav className="side theater-side" aria-label="Shelves">
       <Item id={ALL} label="All videos" icon={<Film size={14} />} n={lib?.videos.length} />
       <Item id={FAVS} label="Favourites" icon={<Star size={14} />} n={(lib?.videos ?? []).filter((v) => v.fav).length} />
+      <Item id={JF} label="Jellyfin" icon={<Tv size={14} />} />
       <Sec k="kinds" title="Kinds">
         {KINDS.map(({ id, label }) => {
           const vs = sorted.by[id];
@@ -757,6 +762,7 @@ export function TheaterApp() {
       <div className="theater-body">
       {toddler || (slim && !sideOpen) ? null : side}
       <div className="theater-main">
+      {shelf === JF ? <JellyfinPanel q={q} onVideos={setJfVideos} onPlay={(id) => (setOrder(null), setPlaying(id))} /> : <>
 
       {playlist ? (
         <div className="theater-playlist-bar">
@@ -1019,6 +1025,7 @@ export function TheaterApp() {
           </section>
         ))}
       </div>
+      </>}
       </div>
       </div>
 
@@ -1145,6 +1152,10 @@ function Player({
 }) {
   const vid = useRef<HTMLVideoElement>(null);
   const more = useRef<HTMLButtonElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  // a Jellyfin file this browser can't play as it is is asked for again as an MP4 it can
+  const [converted, setConverted] = useState<string | null>(null);
+  const { full, quiet } = useFullscreenQuiet(stage);
   const i = list.findIndex((x) => x.id === v.id);
   const prev = i > 0 ? list[i - 1] : null;
   // at the end of a playlist on repeat, back to its first
@@ -1171,7 +1182,8 @@ function Player({
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.fullscreenElement) onClose();
+      if (e.key === "Escape" && !document.fullscreenElement && !(document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement) onClose();
+      if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(input|textarea|select)$/i.test((e.target as HTMLElement)?.tagName ?? "")) toggleFullscreen(stage.current);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -1244,7 +1256,7 @@ function Player({
   };
 
   return (
-    <div className="theater-player" role="dialog" aria-label={v.name}>
+    <div ref={stage} className={`theater-player${quiet ? " quiet" : ""}`} role="dialog" aria-label={v.name}>
       <div className="theater-bar">
         <button className="btn ghost" onClick={onClose} aria-label="Back to the videos" title="Back (Esc)">
           <X size={18} />
@@ -1253,24 +1265,33 @@ function Player({
           {v.name}
           {v.shelf ? <span className="faint small"> · {v.shelf}</span> : null}
         </span>
-        <button className={`btn ghost${v.fav ? " on" : ""}`} hidden={v.device} onClick={() => void fav()} aria-pressed={v.fav} aria-label={v.fav ? "Not a favourite" : "Favourite"} title="Favourite">
+        {v.device || v.jf ? null : (
+          <button className={`btn ghost${v.fav ? " on" : ""}`} onClick={() => void fav()} aria-pressed={v.fav} aria-label={v.fav ? "Not a favourite" : "Favourite"} title="Favourite">
           <Star size={18} fill={v.fav ? "currentColor" : "none"} />
         </button>
-        <button ref={more} className="btn ghost" onClick={() => more.current && openMenuAt(more.current, menu())} aria-label="More" title="More">
+        )}
+        {canFullscreen() ? (
+          <button className="btn ghost" onClick={() => toggleFullscreen(stage.current)} aria-label={full ? "Leave full screen" : "Full screen"} title="Full screen (F)">
+            {full ? <Minimize size={18} /> : <Maximize size={18} />}
+          </button>
+        ) : null}
+        {v.jf ? null : (
+          <button ref={more} className="btn ghost" onClick={() => more.current && openMenuAt(more.current, menu())} aria-label="More" title="More">
           <MoreHorizontal size={18} />
         </button>
+        )}
       </div>
       {v.link ? (
         <YouTubePlayer v={v} onEnded={() => next && onPick(next.id)} />
       ) : (
-        <video key={v.id} ref={vid} className="theater-video" src={videoUrl(v)} controls playsInline onEnded={() => next && onPick(next.id)} />
+        <video key={v.id} ref={vid} className="theater-video" src={videoUrl(v, converted === v.id)} onError={() => v.jf && converted !== v.id && setConverted(v.id)} controls controlsList={canFullscreen() ? "nofullscreen" : undefined} playsInline onEnded={() => next && onPick(next.id)} />
       )}
       <div className="theater-nav">
         <button className="btn ghost" disabled={!prev} onClick={() => prev && onPick(prev.id)} aria-label="Previous video">
           <ChevronLeft size={18} /> {prev ? <span className="theater-nav-name">{prev.name}</span> : null}
         </button>
         <span className="small faint">
-          {i + 1} of {list.length} · {v.link ? v.author || "YouTube" : sizeText(v.size)}
+          {i + 1} of {list.length} · {v.link ? v.author || "YouTube" : v.jf ? "Jellyfin" : sizeText(v.size)}
         </span>
         <button className="btn ghost" disabled={!next} onClick={() => next && onPick(next.id)} aria-label="Next video">
           {next ? <span className="theater-nav-name">{next.name}</span> : null} <ChevronRight size={18} />

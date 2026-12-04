@@ -34,6 +34,7 @@ import { createLan } from "./lan.mjs";
 import { createBodies } from "./bodies.mjs";
 import { createModules } from "./modules.mjs";
 import { createTheater, PIECE_MAX, VIDEO_EXT } from "./theater.mjs";
+import { createJellyfin } from "./jellyfin.mjs";
 import { createPairs, pairedCors } from "./pairs.mjs";
 import { acceptSocket } from "./wsframes.mjs";
 import { createPads } from "./pads.mjs";
@@ -186,6 +187,8 @@ export function deskServer() {
   const stdio = createMcpStdio();
   // Media Theatre: videos kept in the vault (see theater.mjs)
   const theater = createTheater({ vaultDir: () => path.join(dataDir, "vault") });
+  // Jellyfin in the Theatre: its sign-in token is kept in the data folder and never sent to a page (see jellyfin.mjs)
+  const jellyfin = createJellyfin({ file: () => path.join(dataDir, "theater-jellyfin.json") });
   // Classic opened on its own (a plain browser tab), paired with this desktop to use its relay (see pairs.mjs)
   const pairs = createPairs({ file: () => path.join(dataDir, "classic-pairs.json") });
   // PADS: the account's devices, what's on them, and how they're arranged (see pads.mjs)
@@ -858,6 +861,19 @@ export function deskServer() {
           if (!onThisPc(req)) return send(res, 403, { error: "Folders are added to the Theatre on the desktop's own computer." });
           const b = JSON.parse((await readBody(req, 100_000)).toString("utf8") || "{}");
           return send(res, 200, b.drop ? theater.dropFolder(b.path) : theater.addFolder(files().allowed(b.path, true), b.name));
+        }
+        if (parts[1] === "jellyfin") {
+          const what = parts[2];
+          if (what === "status" && m === "GET") return send(res, 200, { ...jellyfin.status(), canConnect: onThisPc(req) });
+          if (what === "views" && m === "GET") return send(res, 200, await jellyfin.views());
+          if (what === "browse" && m === "GET") return send(res, 200, await jellyfin.browse({ parent: p.parent, search: p.q, start: p.start, limit: p.limit }));
+          if (what === "image" && m === "GET") return await jellyfin.image(p.id, res);
+          if (what === "stream" && m === "GET") return await jellyfin.stream(p.id, req, res, p.convert === "1");
+          if ((what === "login" || what === "logout") && m === "POST") {
+            if (!onThisPc(req)) return send(res, 403, { error: "Jellyfin is connected on the desktop's own computer." });
+            const b = JSON.parse((await readBody(req, 10_000)).toString("utf8") || "{}");
+            return send(res, 200, what === "login" ? await jellyfin.login(b.url, b.username, b.password) : jellyfin.logout());
+          }
         }
         if (parts[1] === "thumb" && m === "GET") {
           const f = theater.thumbFile(p.id);

@@ -9,7 +9,8 @@ import { deviceName } from "./devshare.ts";
 import { sendPieces, wholeUpload } from "./uploadCore.ts";
 
 export type Video = { id: string; path: string; name: string; ext: string; shelf: string; size: number; mtime: number; seconds: number; thumb: 1 | 0 | -1; fav: boolean; watched?: boolean; device?: boolean; folder?: string;
-  /** a YouTube link (played from YouTube; its title and thumbnail kept here) */ link?: "youtube"; yt?: string; start?: number; author?: string };
+  /** a YouTube link (played from YouTube; its title and thumbnail kept here) */ link?: "youtube"; yt?: string; start?: number; author?: string;
+  /** played from a Jellyfin server (its item id), through the desktop */ jf?: string };
 export type Playlist = { id: string; name: string; items: string[]; made: number };
 /** Shows gathered under a name ("Kids"), in an order of one's own: each item is "<shelf>/<folder inside it>". */
 export type Collection = { id: string; name: string; items: string[]; kids?: boolean };
@@ -104,7 +105,7 @@ export async function deletePlaylist(id: string) {
 }
 
 export const thumbUrl = (id: string) => `/api/theater/thumb?id=${encodeURIComponent(id)}`;
-export const videoUrl = (v: Video) => rawUrl(v.path);
+export const videoUrl = (v: Video, convert = false) => (v.jf ? `/api/theater/jellyfin/stream?id=${encodeURIComponent(v.jf)}${convert ? "&convert=1" : ""}` : rawUrl(v.path));
 
 /** Change one video in the list straight away (the server already has it). */
 export function patchVideo(id: string, patch: Partial<Video>) {

@@ -1054,6 +1054,11 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .theater-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .theater-video { flex: 1; min-height: 0; width: 100%; background: #000; object-fit: contain; }
 iframe.theater-video { border: 0; }
+/* full screen and quiet for a few seconds: no pointer, and the bars step aside until something moves */
+.theater-player.quiet, .theater-player.quiet * { cursor: none !important; }
+.theater-player .theater-bar, .theater-player .theater-nav { transition: opacity .3s; }
+.theater-player.quiet .theater-bar, .theater-player.quiet .theater-nav { opacity: 0; pointer-events: none; }
+.theater-player:fullscreen, .theater-player:-webkit-full-screen { width: 100vw; height: 100vh; }
 .theater-yt-off { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #ddd; padding: 16px; text-align: center; }
 .theater-nav { justify-content: space-between; }
 .theater-nav .btn { display: inline-flex; align-items: center; gap: 4px; max-width: 40%; }
@@ -1260,3 +1265,10 @@ html { touch-action: pan-x pan-y; }
 .side.side-grip { cursor: col-resize; }
 .side.side-grip > * { cursor: auto; }
 body.side-dragging { cursor: col-resize; user-select: none; }
+
+/* the Theatre's Jellyfin shelf */
+.theater-jf { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1; min-height: 0; }
+.theater-jf-bar { display: flex; align-items: center; gap: 6px; padding: 4px 12px; flex-wrap: wrap; }
+.theater-jf-path { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; }
+.theater-jf-connect { display: flex; flex-direction: column; gap: 8px; max-width: 420px; padding: 16px 12px; }
+.theater-jf-connect h3 { display: flex; align-items: center; gap: 6px; margin: 0; }
