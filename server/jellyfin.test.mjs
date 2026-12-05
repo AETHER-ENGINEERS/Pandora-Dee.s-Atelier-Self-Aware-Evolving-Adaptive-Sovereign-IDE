@@ -145,6 +145,8 @@ test("tracks, subtitles, quality and playlist order go to Jellyfin as asked", as
     await done(() => jf.stream(ID, { headers: {} }, out, false, { kbps: 2000, audio: 1, start: 30 }));
     const u = seen.at(-1);
     assert.ok(u.includes("stream.mp4") && u.includes("MaxStreamingBitrate=2000000") && u.includes("AudioStreamIndex=1") && u.includes("StartTimeTicks=300000000"));
+    await done(() => jf.stream(ID, { headers: {} }, out, false, { audio: 1 }));
+    assert.ok(seen.at(-1).includes("VideoCodec=copy") && seen.at(-1).includes("AudioCodec=aac") && !seen.at(-1).includes("MaxStreamingBitrate"));
     await assert.rejects(jf.subtitle(ID, "../x", 0, out), /Which subtitles/);
   } finally {
     srv.close();

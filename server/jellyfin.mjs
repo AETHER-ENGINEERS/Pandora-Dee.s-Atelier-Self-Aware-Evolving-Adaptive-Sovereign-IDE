@@ -200,9 +200,11 @@ export function createJellyfin({ file }) {
     const kbps = Math.min(100_000, Math.max(0, Math.floor(Number(opts.kbps)) || 0));
     const audio = opts.audio !== undefined && opts.audio !== "" && Number.isInteger(Number(opts.audio)) ? Number(opts.audio) : null;
     const start = Math.max(0, Math.floor(Number(opts.start)) || 0);
+    // only the sound is the trouble (a codec this browser can't play): keep the picture as it is, remake just the sound as AAC
+    const soundOnly = !convert && kbps === 0 && audio !== null;
     convert = Boolean(convert) || kbps > 0 || audio !== null;
     const rel = convert
-      ? `/Videos/${id}/stream.mp4?VideoCodec=h264&AudioCodec=aac&TranscodingMaxAudioChannels=2&MaxStreamingBitrate=${(kbps || 12_000) * 1000}&SubtitleMethod=Hide${audio !== null ? `&AudioStreamIndex=${audio}` : ""}${start ? `&StartTimeTicks=${start * 10_000_000}` : ""}`
+      ? `/Videos/${id}/stream.mp4?VideoCodec=${soundOnly ? "copy" : "h264"}&AudioCodec=aac&TranscodingMaxAudioChannels=2${soundOnly ? "" : `&MaxStreamingBitrate=${(kbps || 12_000) * 1000}`}&SubtitleMethod=Hide${audio !== null ? `&AudioStreamIndex=${audio}` : ""}${start ? `&StartTimeTicks=${start * 10_000_000}` : ""}`
       : `/Videos/${id}/stream?static=true`;
     const r = await open("GET", rel, { headers: req.headers.range && !convert ? { Range: req.headers.range } : {} });
     const keep = ["content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag"];
@@ -224,7 +226,7 @@ export function createJellyfin({ file }) {
     return {
       subs: streams.filter((s) => s.Type === "Subtitle" && s.IsTextSubtitleStream).map((s) => ({ index: s.Index, label: label(s) })),
       pictureSubs: streams.filter((s) => s.Type === "Subtitle" && !s.IsTextSubtitleStream).length,
-      audio: streams.filter((s) => s.Type === "Audio").map((s) => ({ index: s.Index, label: label(s), isDefault: Boolean(s.IsDefault) })),
+      audio: streams.filter((s) => s.Type === "Audio").map((s) => ({ index: s.Index, label: label(s), isDefault: Boolean(s.IsDefault), codec: String(s.Codec || "").toLowerCase() })),
       sourceId: src.Id || id,
     };
   }

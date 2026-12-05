@@ -14,7 +14,16 @@ export function JellyfinPanel({ q, onVideos, onPlay }: { q: string; onVideos: (v
   const [trail, setTrail] = useState<Step[]>([]);
   const [items, setItems] = useState<JfItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [total, setTotal] = useState(0);
   const found = useRef(0);
+  const more = () => {
+    const n = found.current;
+    setBusy(true);
+    void jfApi.browse(trail.at(-1)?.id ?? "", q.trim(), items.length).then(
+      (r) => n === found.current && (setItems((old) => [...old, ...r.items.filter((x) => !old.some((y) => y.id === x.id))]), setBusy(false)),
+      (e) => n === found.current && (setError(String(e instanceof Error ? e.message : e)), setBusy(false)),
+    );
+  };
 
   const look = () => void jfApi.status().then(setSt, (e) => setError(String(e instanceof Error ? e.message : e)));
   useEffect(look, []);
@@ -29,8 +38,8 @@ export function JellyfinPanel({ q, onVideos, onPlay }: { q: string; onVideos: (v
       () => {
         const asked = q.trim() ? jfApi.browse("", q.trim()) : at ? jfApi.browse(at) : jfApi.views();
         asked.then(
-          (r) => n === found.current && (setItems(r.items), setError(""), setBusy(false)),
-          (e) => n === found.current && (setError(String(e instanceof Error ? e.message : e)), setItems([]), setBusy(false)),
+          (r) => n === found.current && (setItems(r.items), setTotal((r as { total?: number }).total ?? r.items.length), setError(""), setBusy(false)),
+          (e) => n === found.current && (setError(String(e instanceof Error ? e.message : e)), setItems([]), setTotal(0), setBusy(false)),
         );
       },
       q.trim() ? 300 : 0,
@@ -94,6 +103,13 @@ export function JellyfinPanel({ q, onVideos, onPlay }: { q: string; onVideos: (v
           </button>
         ))}
       </div>
+      {items.length < total ? (
+        <div style={{ padding: "0 12px 16px", textAlign: "center" }}>
+          <button className="btn" disabled={busy} onClick={more}>
+            {busy ? "Asking Jellyfin…" : `Show more (${total - items.length} left)`}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

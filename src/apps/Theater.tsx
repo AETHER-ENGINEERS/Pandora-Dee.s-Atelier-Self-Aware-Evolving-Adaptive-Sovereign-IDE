@@ -38,7 +38,7 @@ import { useWidth } from "../ui/hooks.ts";
 import { allowed, blockedBecause } from "../lib/privacy.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { JellyfinPanel } from "./TheaterJellyfin.tsx";
-import { jfApi, jfSubtitle, type JfInfo } from "../lib/jellyfin.ts";
+import { jfApi, jfSubtitle, soundPlays, type JfInfo } from "../lib/jellyfin.ts";
 import { canFullscreen, toggleFullscreen, useFullscreenQuiet } from "../lib/idleCursor.ts";
 
 const ALL = "\u0000all", FAVS = "\u0000favs", LIST = "\u0000list:", DEV = "\u0000device:", COL = "\u0000col:", KIND = "\u0000kind:", SHARED = "\u0000shared", JF = "\u0000jellyfin";
@@ -1157,15 +1157,25 @@ function Player({
   // a Jellyfin file this browser can't play as it is is asked for again as an MP4 it can
   const [converted, setConverted] = useState<string | null>(null);
   // Jellyfin: quality, sound track and subtitles picked in the bar. `at` is where a remade stream starts (seconds).
-  const [pick, setPick] = useState<{ id: string; kbps: number; audio: number | null; sub: number; at: number | null }>({ id: "", kbps: 0, audio: null, sub: -1, at: null });
+  // `audio`: null = let the app decide (a track this browser can't play is remade as AAC), -1 = as it is, else a track
+  type Pick = { id: string; kbps: number; audio: number | null; sub: number; at: number | null; shift: number };
+  const [pick, setPick] = useState<Pick>({ id: "", kbps: 0, audio: null, sub: -1, at: null, shift: 0 });
+  const [shiftText, setShiftText] = useState("0");
   const [jfInfo, setJfInfo] = useState<{ id: string; info: JfInfo } | null>(null);
-  const o = pick.id === v.id ? pick : { id: v.id, kbps: 0, audio: null, sub: -1, at: null };
-  const transcoding = Boolean(v.jf) && (converted === v.id || o.kbps > 0 || o.audio !== null);
+  const o: Pick = pick.id === v.id ? pick : { id: v.id, kbps: 0, audio: null, sub: -1, at: null, shift: 0 };
+  const jfNow = jfInfo?.id === v.id ? jfInfo.info : null;
+  const autoAudio = (() => {
+    const d = jfNow?.audio.find((a) => a.isDefault) ?? jfNow?.audio[0];
+    return d && !soundPlays(d.codec) ? d.index : null;
+  })();
+  const audioNow = o.audio === null ? autoAudio : o.audio === -1 ? null : o.audio;
+  const transcoding = Boolean(v.jf) && (converted === v.id || o.kbps > 0 || audioNow !== null);
   // a made-as-it-goes stream can't be jumped around in, so it starts where we want to be
-  const startAt = useMemo(() => (transcoding ? Math.floor(o.at ?? leftOff(v.id) ?? 0) : 0), [v.id, transcoding, o.kbps, o.audio, o.at]);
-  const src = videoUrl(v, converted === v.id, { kbps: o.kbps, audio: o.audio, start: startAt });
+  const startAt = useMemo(() => (transcoding ? Math.floor(o.at ?? leftOff(v.id) ?? 0) : 0), [v.id, transcoding, o.kbps, audioNow, o.at]);
+  const src = videoUrl(v, converted === v.id, { kbps: o.kbps, audio: audioNow, start: startAt });
   useEffect(() => {
     setJfInfo(null);
+    setShiftText("0");
     if (!v.jf) return;
     let live = true;
     void jfApi.info(v.jf).then((info) => live && setJfInfo({ id: v.id, info }), () => {});
@@ -1173,7 +1183,25 @@ function Player({
       live = false;
     };
   }, [v.id, v.jf]);
-  const jfNow = jfInfo?.id === v.id ? jfInfo.info : null;
+  // subtitle timing: each cue moved by the offset from where Jellyfin gave it (milliseconds count)
+  const cueBase = useRef(new WeakMap<TextTrackCue, [number, number]>());
+  const applyShift = () => {
+    const cues = vid.current?.textTracks[0]?.cues;
+    if (!cues) return;
+    for (let k = 0; k < cues.length; k++) {
+      const c = cues[k];
+      let b = cueBase.current.get(c);
+      if (!b) cueBase.current.set(c, (b = [c.startTime, c.endTime]));
+      c.startTime = Math.max(0, b[0] + o.shift);
+      c.endTime = Math.max(c.startTime + 0.01, b[1] + o.shift);
+    }
+  };
+  useEffect(applyShift, [o.shift, o.sub, src]);
+  const setShift = (n: number) => {
+    const s = Math.round(n * 1000) / 1000;
+    setShiftText(String(s));
+    setPick({ ...o, id: v.id, shift: s });
+  };
   const { full, quiet } = useFullscreenQuiet(stage);
   const i = list.findIndex((x) => x.id === v.id);
   const prev = i > 0 ? list[i - 1] : null;
@@ -1309,8 +1337,26 @@ function Player({
                 ))}
               </select>
             ) : null}
-            {jfNow && jfNow.audio.length > 1 ? (
-              <select className="input" value={o.audio ?? ""} aria-label="Sound track" title="Sound track (Jellyfin remakes the video for it)" onChange={(e) => setPick({ ...o, id: v.id, audio: e.target.value === "" ? null : Number(e.target.value), at: startAt + (vid.current?.currentTime ?? 0) })}>
+            {jfNow && o.sub >= 0 ? (
+              <span className="theater-jf-shift" title="Subtitle timing in seconds: + shows them later, − earlier (milliseconds count, e.g. 0.250)">
+                <button className="btn small ghost" onClick={() => setShift(o.shift - 0.1)} aria-label="Subtitles 0.1 s earlier">−</button>
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  value={shiftText}
+                  aria-label="Subtitle offset in seconds"
+                  onChange={(e) => {
+                    setShiftText(e.target.value);
+                    const n = Number(e.target.value.replace(",", "."));
+                    if (e.target.value.trim() !== "" && Number.isFinite(n)) setPick({ ...o, id: v.id, shift: Math.round(n * 1000) / 1000 });
+                  }}
+                />
+                <button className="btn small ghost" onClick={() => setShift(o.shift + 0.1)} aria-label="Subtitles 0.1 s later">+</button>
+                {o.shift !== 0 ? <button className="btn small ghost" onClick={() => setShift(0)} aria-label="Reset the subtitle timing">0</button> : null}
+              </span>
+            ) : null}
+            {jfNow && (jfNow.audio.length > 1 || audioNow !== null) ? (
+              <select className="input" value={audioNow ?? ""} aria-label="Sound track" title="Sound track. A track this browser can't play (DTS, TrueHD…) is remade as AAC by Jellyfin" onChange={(e) => setPick({ ...o, id: v.id, audio: e.target.value === "" ? -1 : Number(e.target.value), at: startAt + (vid.current?.currentTime ?? 0) })}>
                 <option value="">Sound: as it is</option>
                 {jfNow.audio.map((s) => (
                   <option key={s.index} value={s.index}>{s.label}</option>
@@ -1342,7 +1388,7 @@ function Player({
       ) : (
         <video key={`${v.id}|${src}`} ref={vid} className="theater-video" src={src} onError={() => v.jf && converted !== v.id && setConverted(v.id)} controls controlsList={canFullscreen() ? "nofullscreen" : undefined} playsInline onEnded={() => next && onPick(next.id)}>
           {v.jf && o.sub >= 0 ? (
-            <track key={`${o.sub}|${startAt}`} kind="subtitles" src={jfSubtitle(v.jf, o.sub, startAt)} label={jfNow?.subs.find((s) => s.index === o.sub)?.label ?? "Subtitles"} default onLoad={(e) => { (e.currentTarget as HTMLTrackElement).track.mode = "showing"; }} />
+            <track key={`${o.sub}|${startAt}`} kind="subtitles" src={jfSubtitle(v.jf, o.sub, startAt)} label={jfNow?.subs.find((s) => s.index === o.sub)?.label ?? "Subtitles"} default onLoad={(e) => { (e.currentTarget as HTMLTrackElement).track.mode = "showing"; applyShift(); }} />
           ) : null}
         </video>
       )}
