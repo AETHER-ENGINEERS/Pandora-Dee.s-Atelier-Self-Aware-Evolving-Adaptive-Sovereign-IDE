@@ -86,3 +86,29 @@ test("sign in, browse and play, with the token kept here and the password never"
     srv.close();
   }
 });
+
+test("a user with no password signs in, and a redirect from the typed address is followed", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jf-"));
+  let hit = null;
+  const real = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      hit = JSON.parse(body);
+      res.end(JSON.stringify({ AccessToken: "t", User: { Id: "u9", Name: "Home" } }));
+    });
+  });
+  await new Promise((ok) => real.listen(0, "127.0.0.1", ok));
+  const target = `http://127.0.0.1:${real.address().port}/jf`;
+  const front = http.createServer((req, res) => res.writeHead(307, { location: `${target}${req.url}` }).end());
+  await new Promise((ok) => front.listen(0, "127.0.0.1", ok));
+  try {
+    const jf = createJellyfin({ file: () => path.join(dir, "jf.json") });
+    const st = await jf.login(`http://127.0.0.1:${front.address().port}`, "Home", "");
+    assert.equal(hit.Pw, "");
+    assert.deepEqual(st, { connected: true, url: target, user: "Home" });
+  } finally {
+    real.close();
+    front.close();
+  }
+});

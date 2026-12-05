@@ -99,13 +99,39 @@ export function createJellyfin({ file }) {
   };
 
   async function login(urlText, username, password) {
-    const base = cleanUrl(urlText);
+    let base = cleanUrl(urlText);
     if (!base) throw fail(400, "That doesn't look like a server address (try http://192.168.1.20:8096).");
     if (!String(username ?? "").trim()) throw fail(400, "What's the Jellyfin user name?");
-    const r = await json("POST", "/Users/AuthenticateByName", { base, token: "", body: { Username: String(username).trim(), Pw: String(password ?? "") } }).catch((e) => {
-      throw e.status === 401 ? fail(401, "Jellyfin said no to that name and password.") : e;
-    });
-    if (!r.AccessToken || !r.User?.Id) throw fail(502, "That didn't look like a Jellyfin sign-in.");
+    // A server on a dynamic-DNS name often answers http:// with a redirect to https:// (or to a sub-path); follow it
+    // and keep the address it lands on.
+    const body = { Username: String(username).trim(), Pw: String(password ?? "") };
+    const tail = "/Users/AuthenticateByName";
+    let r = null;
+    let at = base;
+    for (let hop = 0; hop < 5; hop++) {
+      const res = await open("POST", tail, { base: at, token: "", body });
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+        res.resume();
+        const next = new URL(res.headers.location, at + tail).href;
+        const cut = next.indexOf(tail);
+        const nb = cleanUrl(cut > 0 ? next.slice(0, cut) : next);
+        if (!nb) break;
+        at = nb;
+        continue;
+      }
+      const chunks = [];
+      for await (const c of res) chunks.push(c);
+      if (res.statusCode === 401) throw fail(401, "Jellyfin said no to that name and password.");
+      if (res.statusCode >= 400) throw fail(502, `That server answered ${res.statusCode} (is the address right, and does it need a port like :8096?).`);
+      try {
+        r = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+      } catch {
+        r = null;
+      }
+      break;
+    }
+    if (!r?.AccessToken || !r.User?.Id) throw fail(502, "That address answered, but not like a Jellyfin sign-in. Check the address (http or https, and the port, e.g. :8096).");
+    base = at;
     write({ url: base, token: r.AccessToken, userId: r.User.Id, user: r.User.Name || String(username).trim(), deviceId: deviceId() });
     return status();
   }

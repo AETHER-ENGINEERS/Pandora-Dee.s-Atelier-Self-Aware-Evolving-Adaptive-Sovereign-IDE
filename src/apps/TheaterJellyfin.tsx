@@ -120,7 +120,7 @@ function Connect({ can, done }: { can: boolean; done: (s: JfStatus) => void }) {
       <p className="small muted">Your Jellyfin server's address and your own user name and password there. The password is used once to sign in and isn't kept; this desktop keeps only the sign-in it's given, and plays the videos through itself.</p>
       <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Server address, e.g. http://192.168.1.20:8096" aria-label="Server address" autoComplete="off" />
       <input className="input" value={user} onChange={(e) => setUser(e.target.value)} placeholder="User name" aria-label="Jellyfin user name" autoComplete="off" />
-      <input className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Password" aria-label="Jellyfin password" autoComplete="off" />
+      <input className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Password (leave empty if the user has none)" aria-label="Jellyfin password" autoComplete="off" />
       {error ? <p className="small" style={{ color: "var(--danger, #e66)" }}>{error}</p> : null}
       <button className="btn primary" type="submit" disabled={busy || !url.trim() || !user.trim()}>{busy ? "Connecting…" : "Connect"}</button>
     </form>
