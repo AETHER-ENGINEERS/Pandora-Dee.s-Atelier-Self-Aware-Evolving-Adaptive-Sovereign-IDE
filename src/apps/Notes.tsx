@@ -65,7 +65,7 @@ import { STARTER } from "../lib/notesSeed.ts";
 import { Markdown, Seg } from "../ui/common.tsx";
 import { useWidth } from "../ui/hooks.ts";
 import { openMenu, openMenuAt, type MenuItem } from "../ui/ContextMenu.tsx";
-import { openProps } from "../ui/Properties.tsx";
+import { placeItems } from "../ui/Properties.tsx";
 import { askUser } from "../ui/Ask.tsx";
 import type { NoteRequest } from "../ui/noteNav.ts";
 import { NoteGraph } from "./NoteGraph.tsx";
@@ -296,7 +296,7 @@ export function NotesApp() {
       : [{ label: "Open", run: () => setOpen(p) }, { label: "Copy link", run: () => void copyText(`[[${linkName(p)}]]`) }]),
     { sep: true },
     { label: "Rename or move…", run: () => void rename(p) },
-    { label: "Properties…", run: () => openProps({ vault: p, title: baseOf(p) }) },
+    ...placeItems({ vault: p, title: baseOf(p) }),
     { label: "Delete…", danger: true, run: () => void remove(p) },
   ];
 

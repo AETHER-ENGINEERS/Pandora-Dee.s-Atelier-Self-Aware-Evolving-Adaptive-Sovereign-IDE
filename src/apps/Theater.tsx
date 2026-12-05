@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Info, ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, FileDown, FileUp, HardDrive, Maximize, Minimize, MonitorPlay, MonitorSmartphone, Library, Network, PanelLeft, Smartphone, Tv, Download, Film, Copy, ExternalLink, Link2, Folder, FolderInput, FolderOpen, FolderPlus, ListMusic, ListPlus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Repeat, Search, Shuffle, Star, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, FileDown, FileUp, HardDrive, Maximize, Minimize, MonitorPlay, MonitorSmartphone, Library, Network, PanelLeft, Smartphone, Tv, Download, Film, Copy, ExternalLink, Link2, Folder, FolderInput, FolderOpen, FolderPlus, ListMusic, ListPlus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Repeat, Search, Shuffle, Star, Trash2, Upload, X } from "lucide-react";
 import { desk, useDesk } from "../lib/store.ts";
 import { baseName, downloadToDevice, fileApi, pickInExplorer, rawUrl } from "../lib/explorer.ts";
 import { KINDS, kindOf, placeIn, type Kind } from "../lib/videoKinds.ts";
@@ -38,7 +38,7 @@ import { useWidth } from "../ui/hooks.ts";
 import { allowed, blockedBecause } from "../lib/privacy.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { JellyfinPanel } from "./TheaterJellyfin.tsx";
-import { openProps } from "../ui/Properties.tsx";
+import { placeItems } from "../ui/Properties.tsx";
 import { jfApi, jfSubtitle, pickSub, readSubPref, saveShift, saveSubPref, savedShift, soundPlays, type JfInfo } from "../lib/jellyfin.ts";
 import { canFullscreen, toggleFullscreen, useFullscreenQuiet } from "../lib/idleCursor.ts";
 
@@ -302,7 +302,7 @@ export function TheaterApp() {
     ];
   };
   /** Properties for one video: where its file is (not for links, or videos kept on Jellyfin or another device). */
-  const videoProps = (v: Video): MenuItem[] => (v.link || v.jf || v.device ? [] : [{ label: "Properties…", icon: <Info size={14} />, run: () => openProps({ abs: v.path, title: v.name }) }]);
+  const videoProps = (v: Video): MenuItem[] => (v.link || v.jf || v.device ? [] : placeItems({ abs: v.path, title: v.name }));
   /** "Add to shelf" for one video (moved there). */
   const videoShelfItems = (v: Video): MenuItem[] =>
     toddler || v.watched || v.device
@@ -389,7 +389,7 @@ export function TheaterApp() {
     {
       // where this shelf or show folder really is on disk (a watched folder knows its own place)
       const w = (lib?.folders ?? []).find((f) => f.name === s);
-      items.push({ label: "Properties…", icon: <Info size={14} />, run: () => openProps(w ? { abs: rel ? `${w.path}/${rel}` : w.path, title: rel ? rel.split("/").pop() : s } : { shelf: { shelf: s, rel }, title: rel ? rel.split("/").pop() : s }) });
+      items.push(...placeItems(w ? { abs: rel ? `${w.path}/${rel}` : w.path, title: rel ? rel.split("/").pop() : s } : { shelf: { shelf: s, rel }, title: rel ? rel.split("/").pop() : s }));
     }
     if (inCollection) {
       const { c, i } = inCollection;
@@ -1352,7 +1352,7 @@ function Player({
               { label: "Take it out of the Theatre", icon: <Trash2 size={14} />, danger: true, run: () => (onClose(), void theaterApi.dropLink(v.id).then(() => refreshLibrary(), said)) } as MenuItem,
             ]),
       ];
-    const items: MenuItem[] = [{ label: "Save a copy to this device", icon: <Download size={14} />, run: () => downloadToDevice(v.path) }, ...(v.device ? [] : [{ label: "Properties…", icon: <Info size={14} />, run: () => openProps({ abs: v.path, title: v.name }) } as MenuItem])];
+    const items: MenuItem[] = [{ label: "Save a copy to this device", icon: <Download size={14} />, run: () => downloadToDevice(v.path) }, ...(v.device ? [] : placeItems({ abs: v.path, title: v.name }))];
     if (toddler || v.device) return items;
     // a watched folder's video stays as it is there: no renaming, moving or deleting from here
     if (v.watched) return [...items, ...addToPlaylistItems(v, playlists)];

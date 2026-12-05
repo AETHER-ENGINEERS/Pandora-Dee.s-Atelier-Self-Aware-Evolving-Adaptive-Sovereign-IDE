@@ -4,9 +4,10 @@
 
 import { desk } from "./store.ts";
 import { rawUrl, baseName } from "./explorer.ts";
-import { loadLibrary, playList, queueAs, useMusic, type Item, type Track } from "./music.ts";
+import { loadLibrary, playList, queueAs, shuffled, useMusic, type Item, type Track } from "./music.ts";
 import type { QueueWhere } from "./queueOps.ts";
-import { askTheater } from "./theater.ts";
+import { askTheater, libraryVideoAt, queueInTheatre } from "./theater.ts";
+import { fileApi } from "./explorer.ts";
 
 const norm = (p: string) => p.replace(/\\/g, "/").toLowerCase();
 const pathOf = (t: Track) => (t.rel ? `${t.folder}/${t.rel}` : "");
@@ -25,6 +26,35 @@ export async function openInMusic(path: string, how: "play" | "next" | "queue" |
   const it = await songFor(path);
   if (how === "play") playList([it], 0, true);
   else queueAs([it], how === "queue" ? "last" : how === "next" ? "next" : how);
+  desk().openApp("music");
+}
+
+/** A video file put in the Theatre's queue (it must be on a shelf or in a watched folder; otherwise it just plays). */
+export async function queueInTheaterFile(path: string, where: QueueWhere) {
+  const v = await libraryVideoAt(path);
+  if (!v) {
+    desk().say("That video isn't on a Theatre shelf, so it can't be queued; playing it instead.");
+    return openInTheater(path);
+  }
+  queueInTheatre([v.id], where);
+  desk().openApp("theater");
+}
+
+const SONG = /\.(mp3|wav|ogg|opus|flac|m4a|aac|wma)$/i;
+/** Every song in a folder (and the folders inside it, a few levels down), played in order or shuffled. */
+export async function playFolderInMusic(dir: string, shuffle = false) {
+  const found: string[] = [];
+  const walk = async (d: string, depth: number) => {
+    if (found.length >= 1500 || depth > 4) return;
+    const l = await fileApi.list(d).catch(() => null);
+    if (!l) return;
+    for (const e of l.entries.filter((x) => !x.dir).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) if (SONG.test(e.name)) found.push(e.path);
+    for (const e of l.entries.filter((x) => x.dir)) await walk(e.path, depth + 1);
+  };
+  await walk(dir, 0);
+  if (!found.length) return desk().say("There's no music in that folder.");
+  const items = await Promise.all(found.slice(0, 1500).map(songFor));
+  playList(shuffle ? shuffled(items) : items, 0, shuffle);
   desk().openApp("music");
 }
 

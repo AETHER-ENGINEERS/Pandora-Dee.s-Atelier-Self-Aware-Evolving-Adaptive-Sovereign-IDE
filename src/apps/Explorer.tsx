@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { Film, ListPlus, Music as MusicIcon } from "lucide-react";
 import { openProps } from "../ui/Properties.tsx";
-import { openInMusic, openInTab, openInTheater } from "../lib/openIn.ts";
+import { openInMusic, openInTab, openInTheater, playFolderInMusic, queueInTheaterFile } from "../lib/openIn.ts";
 import { desk } from "../lib/store.ts";
 import { Markdown } from "../ui/common.tsx";
 import { openMenu, openMenuAt, type MenuItem } from "../ui/ContextMenu.tsx";
@@ -297,6 +297,12 @@ function FileBrowser({ mode, go, pick }: { mode: Mode; go?: { path: string; at: 
     return [
       ...(!many ? [{ label: e.dir ? "Open" : k === "xdc" ? "Open in Games & Apps" : "Preview", run: () => (k === "xdc" || e.dir ? activate(e) : setSel([e.path])) }] : []),
       ...(!many && !e.dir && mode === "browse" ? openInItems(e, k) : []),
+      ...(!many && e.dir && mode === "browse"
+        ? [
+            { label: "Play the music in it", icon: <MusicIcon size={14} />, run: () => void playFolderInMusic(e.path) },
+            { label: "Shuffle the music in it", icon: <MusicIcon size={14} />, run: () => void playFolderInMusic(e.path, true) },
+          ]
+        : []),
       ...(!many && !e.dir ? [{ label: "Download to this device", icon: <Download size={14} />, run: () => downloadToDevice(e.path) }] : []),
       ...(!many && e.ext === "zip" && !e.path.startsWith("device:") ? [{ label: "Unpack here", icon: <PackageOpen size={14} />, hint: "into a new folder", run: () => void unpack(e) }] : []),
       { sep: true },
@@ -826,7 +832,12 @@ function openInItems(e: Entry, k: string): MenuItem[] {
       { label: "Music: add to the queue", icon: <ListPlus size={14} />, run: () => void openInMusic(e.path, "queue") },
     );
   }
-  if (k === "video") items.push({ label: "Theatre", icon: <Film size={14} />, run: () => openInTheater(e.path) });
+  if (k === "video")
+    items.push(
+      { label: "Theatre", icon: <Film size={14} />, run: () => openInTheater(e.path) },
+      { label: "Theatre: play next", icon: <ListPlus size={14} />, run: () => void queueInTheaterFile(e.path, "next") },
+      { label: "Theatre: add to the queue", icon: <ListPlus size={14} />, run: () => void queueInTheaterFile(e.path, "last") },
+    );
   items.push({ label: "A new tab", icon: <ExternalLink size={14} />, hint: k === "pdf" || k === "image" || k === "text" || audio || k === "video" ? "in this device's browser" : "it may download instead", run: () => openInTab(e.path) });
   return [{ heading: "Open in…" }, ...items, { sep: true }];
 }

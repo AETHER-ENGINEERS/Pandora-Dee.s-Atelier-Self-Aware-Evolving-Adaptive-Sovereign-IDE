@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { fileApi, showOnDevice } from "../lib/explorer.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { desk } from "../lib/store.ts";
+import type { MenuItem } from "./ContextMenu.tsx";
 
 /** Properties for a file or folder: where it really is on the desktop's disk, how big, when it changed, and where the
  *  desktop keeps its own data. Opened from the Theatre, Notes, Files and the Explorer. */
@@ -12,6 +14,8 @@ export type PropsTarget = {
   abs?: string;
   /** a path inside the files folder (Notes, Files) */
   vault?: string;
+  /** a song in the Music library (by its id) */
+  music?: string;
   /** a Theatre shelf, or a show folder on it */
   shelf?: { shelf: string; rel?: string };
 };
@@ -34,6 +38,27 @@ const call = async <T,>(url: string): Promise<T> => {
   if (!r.ok) throw new Error((j as { error?: string }).error || `It answered ${r.status}.`);
   return j as T;
 };
+
+/** The real path on the desktop's disk for a target, or null when this device isn't the desktop's own computer. */
+export async function resolveAbs(t: PropsTarget): Promise<string | null> {
+  if (t.abs) return t.abs;
+  if (t.music) return (await call<{ path?: string }>(`/api/music/info?id=${encodeURIComponent(t.music)}`)).path ?? null;
+  if (t.vault !== undefined) return (await call<Where>(`/api/vault/where?path=${encodeURIComponent(t.vault)}`)).path;
+  if (t.shelf) return (await call<Where>(`/api/theater/where?shelf=${encodeURIComponent(t.shelf.shelf)}&rel=${encodeURIComponent(t.shelf.rel ?? "")}`)).path;
+  return null;
+}
+
+/** The place-related menu items every app offers the same way: Copy path, Show on this computer, Properties. */
+export function placeItems(t: PropsTarget): MenuItem[] {
+  const say = (e: unknown) => desk().say(e instanceof Error ? e.message : String(e));
+  const with_ = (go: (p: string) => unknown) => () =>
+    void resolveAbs(t).then((p) => (p ? void go(p) : desk().say("The exact place on disk is only shown on the computer the desktop runs on.")), say);
+  return [
+    { label: "Copy path", run: with_((p) => copyText(p)) },
+    { label: "Show on this computer", run: with_((p) => showOnDevice(p)) },
+    { label: "Properties…", run: () => openProps(t) },
+  ];
+}
 
 export function PropertiesHost() {
   const open = useProps();

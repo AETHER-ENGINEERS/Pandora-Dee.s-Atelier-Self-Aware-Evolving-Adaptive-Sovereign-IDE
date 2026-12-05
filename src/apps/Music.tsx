@@ -42,6 +42,7 @@ import { Visualizer, importPresets, milkdropPresets } from "./Visualizer.tsx";
 import { WorldRadio } from "./WorldRadio.tsx";
 import { SongMaker } from "./SongMaker.tsx";
 import { openSongInfo, SongInfoHost } from "../ui/SongInfo.tsx";
+import { placeItems } from "../ui/Properties.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { askText, askUser } from "../ui/Ask.tsx";
 import { PlayWhereHost, playPicked } from "../ui/PlayWhere.tsx";
@@ -147,6 +148,7 @@ export function MusicApp() {
     ...(list[i].src ? [] : [{ sep: true } as MenuItem, { label: "Rename…", icon: <Pencil size={14} />, run: () => void renameSong(list[i]) } as MenuItem]),
     ...addToPlaylistItems(list[i], openList),
     { sep: true },
+    ...(list[i].src ? [] : placeItems({ music: list[i].id, title: list[i].title }).slice(0, 2)),
     { label: "Properties…", run: () => infoOf(list[i]) },
   ];
 

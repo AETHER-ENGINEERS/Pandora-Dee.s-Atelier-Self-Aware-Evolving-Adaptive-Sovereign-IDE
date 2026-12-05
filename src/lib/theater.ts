@@ -52,6 +52,14 @@ export function refreshLibrary(fresh = false): Promise<void> {
     }));
 }
 
+/** The Theatre's own video for this file (by its path on disk), reading the library first if it hasn't been. */
+export async function libraryVideoAt(path: string): Promise<Video | null> {
+  if (!lib) await refreshLibrary();
+  const norm = (p: string) => p.split("\\").join("/").toLowerCase();
+  const want = norm(path);
+  return lib?.videos.find((v) => norm(v.path) === want) ?? null;
+}
+
 export function useLibrary(): { lib: Library | null; error: string } {
   const l = useSyncExternalStore(
     (fn) => (libListeners.add(fn), () => libListeners.delete(fn)),
