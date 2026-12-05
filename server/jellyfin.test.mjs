@@ -112,3 +112,41 @@ test("a user with no password signs in, and a redirect from the typed address is
     front.close();
   }
 });
+
+test("tracks, subtitles, quality and playlist order go to Jellyfin as asked", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jf-"));
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      seen.push(req.url);
+      if (req.url === "/Users/AuthenticateByName") return res.end(JSON.stringify({ AccessToken: "t", User: { Id: "u1", Name: "k" } }));
+      if (req.url.startsWith(`/Users/u1/Items/${ID}`)) return res.end(JSON.stringify({ Type: req.url.includes("pl") ? "x" : "Playlist", MediaSources: [{ Id: "src1", MediaStreams: [{ Type: "Subtitle", Index: 3, IsTextSubtitleStream: true, DisplayTitle: "English" }, { Type: "Subtitle", Index: 4, IsTextSubtitleStream: false }, { Type: "Audio", Index: 1, DisplayTitle: "Japanese" }] }] }));
+      if (req.url.startsWith("/Users/u1/Items?")) return res.end(JSON.stringify({ Items: [], TotalRecordCount: 0 }));
+      if (req.url.includes("/Subtitles/")) return res.writeHead(200).end("WEBVTT\n");
+      res.writeHead(200, { "content-type": "video/mp4" }).end("x");
+    });
+  });
+  await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
+  try {
+    const jf = createJellyfin({ file: () => path.join(dir, "jf.json") });
+    await jf.login(`http://127.0.0.1:${srv.address().port}`, "k", "");
+    const i = await jf.info(ID);
+    assert.deepEqual(i.subs, [{ index: 3, label: "English" }]);
+    assert.equal(i.pictureSubs, 1);
+    assert.equal(i.audio[0].label, "Japanese");
+    await jf.browse({ parent: ID });
+    assert.equal(seen.at(-1).includes("SortBy"), false, "a playlist keeps its own order");
+    const out = { writeHead() {}, write() {}, end() {}, on() {}, once() {}, emit() {}, removeListener() {}, writable: true };
+    const done = (fn) => new Promise((ok) => ((out.end = ok), fn()));
+    await done(() => jf.subtitle(ID, "3", 90, out));
+    assert.ok(seen.at(-1).includes("/src1/Subtitles/3/900000000/Stream.vtt"));
+    await done(() => jf.stream(ID, { headers: {} }, out, false, { kbps: 2000, audio: 1, start: 30 }));
+    const u = seen.at(-1);
+    assert.ok(u.includes("stream.mp4") && u.includes("MaxStreamingBitrate=2000000") && u.includes("AudioStreamIndex=1") && u.includes("StartTimeTicks=300000000"));
+    await assert.rejects(jf.subtitle(ID, "../x", 0, out), /Which subtitles/);
+  } finally {
+    srv.close();
+  }
+});

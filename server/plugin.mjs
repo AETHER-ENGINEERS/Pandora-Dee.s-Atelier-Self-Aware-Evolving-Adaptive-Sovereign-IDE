@@ -868,7 +868,9 @@ export function deskServer() {
           if (what === "views" && m === "GET") return send(res, 200, await jellyfin.views());
           if (what === "browse" && m === "GET") return send(res, 200, await jellyfin.browse({ parent: p.parent, search: p.q, start: p.start, limit: p.limit }));
           if (what === "image" && m === "GET") return await jellyfin.image(p.id, res);
-          if (what === "stream" && m === "GET") return await jellyfin.stream(p.id, req, res, p.convert === "1");
+          if (what === "stream" && m === "GET") return await jellyfin.stream(p.id, req, res, p.convert === "1", { kbps: p.kbps, audio: p.audio, start: p.start });
+          if (what === "info" && m === "GET") return send(res, 200, await jellyfin.info(p.id));
+          if (what === "subtitle" && m === "GET") return await jellyfin.subtitle(p.id, p.index, p.start, res);
           if ((what === "login" || what === "logout") && m === "POST") {
             if (!onThisPc(req)) return send(res, 403, { error: "Jellyfin is connected on the desktop's own computer." });
             const b = JSON.parse((await readBody(req, 10_000)).toString("utf8") || "{}");

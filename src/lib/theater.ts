@@ -105,7 +105,10 @@ export async function deletePlaylist(id: string) {
 }
 
 export const thumbUrl = (id: string) => `/api/theater/thumb?id=${encodeURIComponent(id)}`;
-export const videoUrl = (v: Video, convert = false) => (v.jf ? `/api/theater/jellyfin/stream?id=${encodeURIComponent(v.jf)}${convert ? "&convert=1" : ""}` : rawUrl(v.path));
+export const videoUrl = (v: Video, convert = false, jf: { kbps?: number; audio?: number | null; start?: number } = {}) =>
+  v.jf
+    ? `/api/theater/jellyfin/stream?id=${encodeURIComponent(v.jf)}${convert ? "&convert=1" : ""}${jf.kbps ? `&kbps=${jf.kbps}` : ""}${jf.audio != null ? `&audio=${jf.audio}` : ""}${jf.start ? `&start=${Math.floor(jf.start)}` : ""}`
+    : rawUrl(v.path);
 
 /** Change one video in the list straight away (the server already has it). */
 export function patchVideo(id: string, patch: Partial<Video>) {

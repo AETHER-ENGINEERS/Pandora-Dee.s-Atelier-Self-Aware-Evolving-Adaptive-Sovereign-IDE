@@ -2,7 +2,7 @@
 // and seasons, search, and play. Playing is the Theatre's own player (resume, queue, full screen); this only lists.
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Film, Folder, FolderOpen, Plug, Unplug } from "lucide-react";
+import { ChevronLeft, ExternalLink, Film, Folder, FolderOpen, Plug, Unplug } from "lucide-react";
 import { jfApi, jfImage, jfVideo, type JfItem, type JfStatus } from "../lib/jellyfin.ts";
 import type { Video } from "../lib/theater.ts";
 
@@ -61,6 +61,11 @@ export function JellyfinPanel({ q, onVideos, onPlay }: { q: string; onVideos: (v
           ))}
         </span>
         <span className="faint small">{st.user} on {st.url}</span>
+        {st.url ? (
+          <a className="btn small ghost" href={st.url} target="_blank" rel="noopener noreferrer" title="Open Jellyfin's own page (playlists, settings…)">
+            <ExternalLink size={14} /> Open Jellyfin
+          </a>
+        ) : null}
         {st.canConnect ? (
           <button className="btn small ghost" onClick={() => void jfApi.logout().then(setSt, (e) => setError(String(e instanceof Error ? e.message : e)))} title="Sign out of Jellyfin here">
             <Unplug size={14} /> Disconnect

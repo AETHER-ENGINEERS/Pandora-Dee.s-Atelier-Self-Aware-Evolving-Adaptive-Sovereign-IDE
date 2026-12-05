@@ -1272,3 +1272,5 @@ body.side-dragging { cursor: col-resize; user-select: none; }
 .theater-jf-path { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; }
 .theater-jf-connect { display: flex; flex-direction: column; gap: 8px; max-width: 420px; padding: 16px 12px; }
 .theater-jf-connect h3 { display: flex; align-items: center; gap: 6px; margin: 0; }
+.theater-jf-opts { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; margin-right: 6px; flex-wrap: wrap; }
+.theater-jf-opts select.input { width: auto; max-width: 170px; padding: 3px 6px; font-size: 12px; }

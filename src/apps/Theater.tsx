@@ -38,6 +38,7 @@ import { useWidth } from "../ui/hooks.ts";
 import { allowed, blockedBecause } from "../lib/privacy.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { JellyfinPanel } from "./TheaterJellyfin.tsx";
+import { jfApi, jfSubtitle, type JfInfo } from "../lib/jellyfin.ts";
 import { canFullscreen, toggleFullscreen, useFullscreenQuiet } from "../lib/idleCursor.ts";
 
 const ALL = "\u0000all", FAVS = "\u0000favs", LIST = "\u0000list:", DEV = "\u0000device:", COL = "\u0000col:", KIND = "\u0000kind:", SHARED = "\u0000shared", JF = "\u0000jellyfin";
@@ -1155,6 +1156,24 @@ function Player({
   const stage = useRef<HTMLDivElement>(null);
   // a Jellyfin file this browser can't play as it is is asked for again as an MP4 it can
   const [converted, setConverted] = useState<string | null>(null);
+  // Jellyfin: quality, sound track and subtitles picked in the bar. `at` is where a remade stream starts (seconds).
+  const [pick, setPick] = useState<{ id: string; kbps: number; audio: number | null; sub: number; at: number | null }>({ id: "", kbps: 0, audio: null, sub: -1, at: null });
+  const [jfInfo, setJfInfo] = useState<{ id: string; info: JfInfo } | null>(null);
+  const o = pick.id === v.id ? pick : { id: v.id, kbps: 0, audio: null, sub: -1, at: null };
+  const transcoding = Boolean(v.jf) && (converted === v.id || o.kbps > 0 || o.audio !== null);
+  // a made-as-it-goes stream can't be jumped around in, so it starts where we want to be
+  const startAt = useMemo(() => (transcoding ? Math.floor(o.at ?? leftOff(v.id) ?? 0) : 0), [v.id, transcoding, o.kbps, o.audio, o.at]);
+  const src = videoUrl(v, converted === v.id, { kbps: o.kbps, audio: o.audio, start: startAt });
+  useEffect(() => {
+    setJfInfo(null);
+    if (!v.jf) return;
+    let live = true;
+    void jfApi.info(v.jf).then((info) => live && setJfInfo({ id: v.id, info }), () => {});
+    return () => {
+      live = false;
+    };
+  }, [v.id, v.jf]);
+  const jfNow = jfInfo?.id === v.id ? jfInfo.info : null;
   const { full, quiet } = useFullscreenQuiet(stage);
   const i = list.findIndex((x) => x.id === v.id);
   const prev = i > 0 ? list[i - 1] : null;
@@ -1165,20 +1184,30 @@ function Player({
   useEffect(() => {
     const el = vid.current;
     if (!el) return;
-    const from = leftOff(v.id);
+    const from = transcoding ? 0 : (o.at ?? leftOff(v.id));
     const start = () => {
       if (from && el.duration && from < el.duration - 8) el.currentTime = from;
       void el.play().catch(() => {});
     };
     el.addEventListener("loadedmetadata", start, { once: true });
-    const save = () => rememberPosition(v.id, el.currentTime, el.duration || v.seconds);
+    const save = () => rememberPosition(v.id, startAt + el.currentTime, transcoding ? v.seconds : el.duration || v.seconds);
     const t = setInterval(save, 4000);
+    // a made-as-it-goes stream only seeks within what has arrived: past that, ask for a fresh one from there
+    const seek = () => {
+      if (!transcoding) return;
+      const at = el.currentTime;
+      for (let k = 0; k < el.buffered.length; k++) if (at >= el.buffered.start(k) - 0.5 && at <= el.buffered.end(k) + 0.5) return;
+      setPick({ ...o, id: v.id, at: startAt + at });
+    };
+    el.addEventListener("seeking", seek);
     return () => {
       clearInterval(t);
       save();
       el.removeEventListener("loadedmetadata", start);
+      el.removeEventListener("seeking", seek);
     };
-  }, [v.id, v.seconds]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v.id, v.seconds, src]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -1270,6 +1299,33 @@ function Player({
           <Star size={18} fill={v.fav ? "currentColor" : "none"} />
         </button>
         )}
+        {v.jf ? (
+          <span className="theater-jf-opts">
+            {jfNow && jfNow.subs.length ? (
+              <select className="input" value={o.sub} aria-label="Subtitles" title={jfNow.pictureSubs ? `${jfNow.pictureSubs} picture-based subtitle track(s) can't be shown here` : "Subtitles"} onChange={(e) => setPick({ ...o, id: v.id, sub: Number(e.target.value) })}>
+                <option value={-1}>Subtitles off</option>
+                {jfNow.subs.map((s) => (
+                  <option key={s.index} value={s.index}>{s.label}</option>
+                ))}
+              </select>
+            ) : null}
+            {jfNow && jfNow.audio.length > 1 ? (
+              <select className="input" value={o.audio ?? ""} aria-label="Sound track" title="Sound track (Jellyfin remakes the video for it)" onChange={(e) => setPick({ ...o, id: v.id, audio: e.target.value === "" ? null : Number(e.target.value), at: startAt + (vid.current?.currentTime ?? 0) })}>
+                <option value="">Sound: as it is</option>
+                {jfNow.audio.map((s) => (
+                  <option key={s.index} value={s.index}>{s.label}</option>
+                ))}
+              </select>
+            ) : null}
+            <select className="input" value={o.kbps} aria-label="Quality" title="Quality (a lower one has Jellyfin remake the video; seeking far ahead restarts it from there)" onChange={(e) => setPick({ ...o, id: v.id, kbps: Number(e.target.value), at: startAt + (vid.current?.currentTime ?? 0) })}>
+              <option value={0}>Original quality</option>
+              <option value={8000}>High (8 Mbps)</option>
+              <option value={4000}>Medium (4 Mbps)</option>
+              <option value={2000}>Low (2 Mbps)</option>
+              <option value={800}>Very low (0.8 Mbps)</option>
+            </select>
+          </span>
+        ) : null}
         {canFullscreen() ? (
           <button className="btn ghost" onClick={() => toggleFullscreen(stage.current)} aria-label={full ? "Leave full screen" : "Full screen"} title="Full screen (F)">
             {full ? <Minimize size={18} /> : <Maximize size={18} />}
@@ -1284,7 +1340,11 @@ function Player({
       {v.link ? (
         <YouTubePlayer v={v} onEnded={() => next && onPick(next.id)} />
       ) : (
-        <video key={v.id} ref={vid} className="theater-video" src={videoUrl(v, converted === v.id)} onError={() => v.jf && converted !== v.id && setConverted(v.id)} controls controlsList={canFullscreen() ? "nofullscreen" : undefined} playsInline onEnded={() => next && onPick(next.id)} />
+        <video key={`${v.id}|${src}`} ref={vid} className="theater-video" src={src} onError={() => v.jf && converted !== v.id && setConverted(v.id)} controls controlsList={canFullscreen() ? "nofullscreen" : undefined} playsInline onEnded={() => next && onPick(next.id)}>
+          {v.jf && o.sub >= 0 ? (
+            <track key={`${o.sub}|${startAt}`} kind="subtitles" src={jfSubtitle(v.jf, o.sub, startAt)} label={jfNow?.subs.find((s) => s.index === o.sub)?.label ?? "Subtitles"} default onLoad={(e) => { (e.currentTarget as HTMLTrackElement).track.mode = "showing"; }} />
+          ) : null}
+        </video>
       )}
       <div className="theater-nav">
         <button className="btn ghost" disabled={!prev} onClick={() => prev && onPick(prev.id)} aria-label="Previous video">

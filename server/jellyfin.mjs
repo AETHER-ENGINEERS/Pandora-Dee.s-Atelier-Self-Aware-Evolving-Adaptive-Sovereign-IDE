@@ -171,7 +171,13 @@ export function createJellyfin({ file }) {
       q.set("SearchTerm", String(search).slice(0, 100));
       q.set("Recursive", "true");
       q.set("IncludeItemTypes", "Movie,Episode,Video,MusicVideo,Series");
-    } else if (parent) q.set("ParentId", String(parent));
+    } else if (parent) {
+      q.set("ParentId", String(parent));
+      // a playlist keeps the order it was made in; a show's seasons and episodes go by their numbers; the rest by name
+      const kind = /^[0-9a-f]{32}$/i.test(String(parent)) ? (await json("GET", `/Users/${j.userId}/Items/${parent}`).catch(() => ({}))).Type : "";
+      if (kind === "Playlist") q.delete("SortBy"), q.delete("SortOrder");
+      else if (kind === "Series" || kind === "Season") q.set("SortBy", "ParentIndexNumber,IndexNumber,SortName");
+    }
     const r = await json("GET", `/Users/${j.userId}/Items?${q}`);
     return { items: (r.Items ?? []).map(shapeItem).filter(Boolean), total: r.TotalRecordCount ?? 0 };
   }
@@ -187,11 +193,16 @@ export function createJellyfin({ file }) {
 
   /** The video, passed through with its range requests (seeking). `convert` asks Jellyfin to make an MP4 any browser
    *  plays (H.264 and AAC) when the file as it is won't play in this one. */
-  async function stream(id, req, res, convert) {
+  async function stream(id, req, res, convert, opts = {}) {
     me();
     if (!/^[0-9a-f]{32}$/i.test(String(id))) throw fail(400, "Which video?");
+    // a lower quality, another sound track, or a start part-way in all mean Jellyfin makes the MP4 as it goes
+    const kbps = Math.min(100_000, Math.max(0, Math.floor(Number(opts.kbps)) || 0));
+    const audio = opts.audio !== undefined && opts.audio !== "" && Number.isInteger(Number(opts.audio)) ? Number(opts.audio) : null;
+    const start = Math.max(0, Math.floor(Number(opts.start)) || 0);
+    convert = Boolean(convert) || kbps > 0 || audio !== null;
     const rel = convert
-      ? `/Videos/${id}/stream.mp4?VideoCodec=h264&AudioCodec=aac&TranscodingMaxAudioChannels=2&MaxStreamingBitrate=12000000&SubtitleMethod=Hide`
+      ? `/Videos/${id}/stream.mp4?VideoCodec=h264&AudioCodec=aac&TranscodingMaxAudioChannels=2&MaxStreamingBitrate=${(kbps || 12_000) * 1000}&SubtitleMethod=Hide${audio !== null ? `&AudioStreamIndex=${audio}` : ""}${start ? `&StartTimeTicks=${start * 10_000_000}` : ""}`
       : `/Videos/${id}/stream?static=true`;
     const r = await open("GET", rel, { headers: req.headers.range && !convert ? { Range: req.headers.range } : {} });
     const keep = ["content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag"];
@@ -202,5 +213,36 @@ export function createJellyfin({ file }) {
     r.pipe(res);
   }
 
-  return { status, login, logout, views, browse, image, stream };
+  /** A video's sound tracks and the subtitles that can be shown as text (picture-based ones, like DVD subtitles, can't). */
+  async function info(id) {
+    const j = me();
+    if (!/^[0-9a-f]{32}$/i.test(String(id))) throw fail(400, "Which video?");
+    const r = await json("GET", `/Users/${j.userId}/Items/${id}`);
+    const src = r.MediaSources?.[0] ?? {};
+    const streams = src.MediaStreams ?? r.MediaStreams ?? [];
+    const label = (s) => String(s.DisplayTitle || s.Title || s.Language || `Track ${s.Index}`).slice(0, 80);
+    return {
+      subs: streams.filter((s) => s.Type === "Subtitle" && s.IsTextSubtitleStream).map((s) => ({ index: s.Index, label: label(s) })),
+      pictureSubs: streams.filter((s) => s.Type === "Subtitle" && !s.IsTextSubtitleStream).length,
+      audio: streams.filter((s) => s.Type === "Audio").map((s) => ({ index: s.Index, label: label(s), isDefault: Boolean(s.IsDefault) })),
+      sourceId: src.Id || id,
+    };
+  }
+
+  /** One subtitle track as WebVTT; `start` seconds is where a made-as-it-goes MP4 begins, so the words line up. */
+  async function subtitle(id, index, start, res) {
+    const { sourceId } = await info(id);
+    if (!/^\d{1,4}$/.test(String(index))) throw fail(400, "Which subtitles?");
+    if (!/^[\w-]{1,64}$/.test(String(sourceId))) throw fail(502, "Jellyfin sent something unexpected.");
+    const ticks = Math.max(0, Math.floor(Number(start)) || 0) * 10_000_000;
+    const r = await open("GET", `/Videos/${id}/${sourceId}/Subtitles/${index}/${ticks}/Stream.vtt`);
+    if (r.statusCode >= 400) {
+      r.resume();
+      throw fail(r.statusCode === 404 ? 404 : 502, "Jellyfin couldn't give those subtitles.");
+    }
+    res.writeHead(200, { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": "private, max-age=3600" });
+    r.pipe(res);
+  }
+
+  return { status, login, logout, views, browse, image, stream, info, subtitle };
 }

@@ -6,6 +6,12 @@ import type { Video } from "./theater.ts";
 export type JfStatus = { connected: boolean; url?: string; user?: string; canConnect?: boolean };
 export type JfItem = { id: string; jf: string; name: string; folder?: boolean; kind?: string; thumb: boolean | 0 | 1; seconds?: number; ext?: string; year?: number };
 
+export type JfInfo = { subs: { index: number; label: string }[]; pictureSubs: number; audio: { index: number; label: string; isDefault: boolean }[] };
+/** What the player asks Jellyfin to make: a lower quality (kbps), another sound track, a start part-way in (seconds). */
+export type JfPlay = { kbps?: number; audio?: number | null; start?: number };
+
+export const jfSubtitle = (id: string, index: number, start = 0) => `/api/theater/jellyfin/subtitle?id=${encodeURIComponent(id)}&index=${index}&start=${Math.floor(start)}`;
+
 async function call<T>(url: string, body?: unknown): Promise<T> {
   const r = await fetch(url, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -18,6 +24,7 @@ export const jfApi = {
   login: (url: string, username: string, password: string) => call<JfStatus>("/api/theater/jellyfin/login", { url, username, password }),
   logout: () => call<JfStatus>("/api/theater/jellyfin/logout", {}),
   views: () => call<{ items: JfItem[] }>("/api/theater/jellyfin/views"),
+  info: (id: string) => call<JfInfo>(`/api/theater/jellyfin/info?id=${encodeURIComponent(id)}`),
   browse: (parent: string, q = "") => call<{ items: JfItem[]; total: number }>(`/api/theater/jellyfin/browse?${new URLSearchParams(q ? { q } : { parent })}`),
 };
 
