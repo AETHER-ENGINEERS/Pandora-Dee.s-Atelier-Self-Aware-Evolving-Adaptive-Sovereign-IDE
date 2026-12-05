@@ -5,6 +5,7 @@ import {
   LayoutGrid, LayoutList, Link2, Link2Off, Monitor, RefreshCw, Music2, Network, PackageOpen, RotateCcw, Share2, Smartphone, Trash2, Upload, Video,
 } from "lucide-react";
 import { Film, ListPlus, Music as MusicIcon } from "lucide-react";
+import { openProps } from "../ui/Properties.tsx";
 import { openInMusic, openInTab, openInTheater } from "../lib/openIn.ts";
 import { desk } from "../lib/store.ts";
 import { Markdown } from "../ui/common.tsx";
@@ -338,7 +339,7 @@ function FileBrowser({ mode, go, pick }: { mode: Mode; go?: { path: string; at: 
         ? [{ label: isShared(e.path) ? "Stop sharing on the network" : "Share on the network", icon: <Share2 size={14} />, hint: isShared(e.path) ? "shared" : "with your other devices", run: () => void fileApi.share(e.path, !isShared(e.path)).then((o) => (setOv(o), desk().say(isShared(e.path) ? `${e.name} isn't shared any more.` : `${e.name} is shared with your other devices on this network.`)), fail) }]
         : []),
       { sep: true },
-      ...(!many ? [{ label: "Rename…", run: () => void rename(e) }] : []),
+      ...(!many ? [{ label: "Rename…", run: () => void rename(e) }, { label: "Properties…", run: () => openProps({ abs: e.path, title: e.name }) }] : []),
       { label: many ? `Move ${list.length} items to…` : "Move to…", run: () => void moveTo(list) },
       { label: many ? `Delete ${list.length} items` : "Delete", hint: "to the trash", danger: true, icon: <Trash2 size={14} />, run: () => void toTrash(list) },
     ];

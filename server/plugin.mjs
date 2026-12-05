@@ -188,7 +188,7 @@ export function deskServer() {
   // Media Theatre: videos kept in the vault (see theater.mjs)
   const theater = createTheater({ vaultDir: () => path.join(dataDir, "vault") });
   // Jellyfin in the Theatre: its sign-in token is kept in the data folder and never sent to a page (see jellyfin.mjs)
-  const jellyfin = createJellyfin({ file: () => path.join(dataDir, "theater-jellyfin.json") });
+  const jellyfin = createJellyfin({ file: () => path.join(dataDir, "theater-jellyfin.json"), cacheDir: () => path.join(dataDir, "theater-jellyfin-index") });
   // Classic opened on its own (a plain browser tab), paired with this desktop to use its relay (see pairs.mjs)
   const pairs = createPairs({ file: () => path.join(dataDir, "classic-pairs.json") });
   // PADS: the account's devices, what's on them, and how they're arranged (see pads.mjs)
@@ -299,6 +299,8 @@ export function deskServer() {
     return lib;
   };
   const vaultDir = () => path.join(dataDir, "vault");
+  /** Where something is on disk, for a Properties window. Only the desktop's own computer is told (other devices get no paths). */
+  const whereReply = (req, full) => (onThisPc(req) ? { path: full, vault: vaultDir(), data: dataDir } : { path: null });
   /** A path inside the files folder, refusing anything that climbs out. */
   const vaultFile = (rel) => {
     const base = vaultDir();
@@ -862,11 +864,18 @@ export function deskServer() {
           const b = JSON.parse((await readBody(req, 100_000)).toString("utf8") || "{}");
           return send(res, 200, b.drop ? theater.dropFolder(b.path) : theater.addFolder(files().allowed(b.path, true), b.name));
         }
+        if (parts[1] === "where" && m === "GET") return send(res, 200, whereReply(req, theater.where(p.shelf, p.rel)));
         if (parts[1] === "jellyfin") {
           const what = parts[2];
           if (what === "status" && m === "GET") return send(res, 200, { ...jellyfin.status(), canConnect: onThisPc(req) });
-          if (what === "views" && m === "GET") return send(res, 200, await jellyfin.views());
-          if (what === "browse" && m === "GET") return send(res, 200, await jellyfin.browse({ parent: p.parent, search: p.q, start: p.start, limit: p.limit }));
+          if (what === "views" && m === "GET") return send(res, 200, await jellyfin.views({ fresh: p.fresh === "1" }));
+          if (what === "browse" && m === "GET") return send(res, 200, await jellyfin.browse({ parent: p.parent, search: p.q, start: p.start, limit: p.limit, fresh: p.fresh === "1" }));
+          if (what === "playlists" && m === "GET") return send(res, 200, await jellyfin.playlists());
+          if (what === "playlist" && m === "POST") {
+            // from any of the household's devices (phones, the Xbox): it's the desktop's own sign-in being used, as for browsing
+            return send(res, 200, await jellyfin.addToPlaylist(JSON.parse((await readBody(req, 400_000)).toString("utf8") || "{}")));
+          }
+          if (what === "expand" && m === "GET") return send(res, 200, await jellyfin.expand(p.id));
           if (what === "image" && m === "GET") return await jellyfin.image(p.id, res);
           if (what === "stream" && m === "GET") return await jellyfin.stream(p.id, req, res, p.convert === "1", { kbps: p.kbps, audio: p.audio, start: p.start });
           if (what === "info" && m === "GET") return send(res, 200, await jellyfin.info(p.id));
@@ -1321,6 +1330,10 @@ export function deskServer() {
     }
     if (parts[0] === "vault") {
       const rel = url.searchParams.get("path") || "";
+      if (parts[1] === "where" && m === "GET") {
+        const full = vaultFile(rel);
+        return full ? send(res, 200, whereReply(req, full)) : send(res, 400, { error: "Bad path." });
+      }
       if (parts[1] === "file") {
         const file = vaultFile(rel);
         if (!file || !rel) return send(res, 400, { error: "Bad path." });

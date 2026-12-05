@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { openProps } from "../ui/Properties.tsx";
 import { Eye, FilePlus, Pencil, Trash2, Type } from "lucide-react";
 import { desk, useDesk } from "../lib/store.ts";
 import { cleanPath } from "../lib/tools.ts";
@@ -97,6 +98,7 @@ export function FilesApp() {
                       { label: "Edit", run: () => (setPath(p), setMode("edit")) },
                       { label: "Copy its text", run: () => void copyText(tree[p] ?? "") },
                       { label: "Rename…", run: () => (setPath(p), setTimeout(rename, 0)) },
+                      { label: "Properties…", run: () => openProps({ vault: p, title: p.split("/").pop() }) },
                       { sep: true },
                       { label: "New file…", run: newFile },
                       { sep: true },

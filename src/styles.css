@@ -1276,3 +1276,16 @@ body.side-dragging { cursor: col-resize; user-select: none; }
 .theater-jf-opts select.input { width: auto; max-width: 170px; padding: 3px 6px; font-size: 12px; }
 .theater-jf-shift { display: inline-flex; align-items: center; gap: 2px; }
 .theater-jf-shift input.input { width: 64px; padding: 3px 6px; font-size: 12px; text-align: center; }
+.theater-stagebox { flex: 1; min-height: 0; position: relative; display: flex; }
+.theater-stagebox .theater-video { flex: 1; }
+.theater-subs { position: absolute; left: 0; right: 0; bottom: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; padding: 0 5%; }
+.theater-sub { background: rgba(0, 0, 0, .55); color: #fff; font-size: clamp(16px, 2.4vw, 30px); line-height: 1.25; text-align: center; padding: 1px 8px; border-radius: 3px; text-shadow: 0 1px 2px #000; white-space: pre-line; }
+.theater-jf-panel { position: absolute; top: 52px; right: 8px; z-index: 7; width: min(320px, calc(100% - 16px)); display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; background: rgba(12, 10, 20, .96); border: 1px solid var(--line); }
+.theater-jf-panel input[type="range"] { width: 100%; }
+.theater-jf-scrub { display: flex; align-items: center; gap: 8px; padding: 2px 10px; background: rgba(12, 10, 20, .92); }
+.theater-jf-scrub input[type="range"] { flex: 1; }
+.theater-player.quiet .theater-jf-scrub { opacity: 0; pointer-events: none; }
+.theater-jf-tile { position: relative; display: flex; min-width: 0; }
+.theater-jf-tile > .theater-card { flex: 1; min-width: 0; }
+.theater-jf-more { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; border: 0; background: rgba(12, 10, 20, .72); color: #fff; cursor: pointer; opacity: .85; }
+.theater-jf-more:hover, .theater-jf-more:focus-visible { opacity: 1; background: rgba(12, 10, 20, .95); }
