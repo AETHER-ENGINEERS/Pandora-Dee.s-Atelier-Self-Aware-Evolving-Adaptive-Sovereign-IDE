@@ -42,7 +42,7 @@ export async function queueInTheaterFile(path: string, where: QueueWhere) {
 
 const SONG = /\.(mp3|wav|ogg|opus|flac|m4a|aac|wma)$/i;
 /** Every song in a folder (and the folders inside it, a few levels down), played in order or shuffled. */
-export async function playFolderInMusic(dir: string, shuffle = false) {
+export async function songPathsIn(dir: string): Promise<string[]> {
   const found: string[] = [];
   const walk = async (d: string, depth: number) => {
     if (found.length >= 1500 || depth > 4) return;
@@ -52,8 +52,19 @@ export async function playFolderInMusic(dir: string, shuffle = false) {
     for (const e of l.entries.filter((x) => x.dir)) await walk(e.path, depth + 1);
   };
   await walk(dir, 0);
+  return found.slice(0, 1500);
+}
+
+/** The library's own song ids for the music in a folder (only songs that are in a music folder have one). */
+export async function songIdsIn(dir: string): Promise<string[]> {
+  const items = await Promise.all((await songPathsIn(dir)).map(songFor));
+  return items.flatMap((i) => (i.kind === "track" && !i.id.startsWith("file:") ? [i.id] : []));
+}
+
+export async function playFolderInMusic(dir: string, shuffle = false) {
+  const found = await songPathsIn(dir);
   if (!found.length) return desk().say("There's no music in that folder.");
-  const items = await Promise.all(found.slice(0, 1500).map(songFor));
+  const items = await Promise.all(found.map(songFor));
   playList(shuffle ? shuffled(items) : items, 0, shuffle);
   desk().openApp("music");
 }

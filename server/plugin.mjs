@@ -33,6 +33,9 @@ import { createDeskState } from "./deskState.mjs";
 import { createLan } from "./lan.mjs";
 import { createBodies } from "./bodies.mjs";
 import { createModules } from "./modules.mjs";
+import { parseDtModels } from "./dtModels.mjs";
+import { createStudioVideo } from "./studioVideo.mjs";
+import { KID_HEADER, kidClosed, kidFiles, kidTheater } from "./kidGuard.mjs";
 import { createTheater, PIECE_MAX, VIDEO_EXT } from "./theater.mjs";
 import { createJellyfin } from "./jellyfin.mjs";
 import { createPairs, pairedCors } from "./pairs.mjs";
@@ -187,6 +190,8 @@ export function deskServer() {
   const stdio = createMcpStdio();
   // Media Theatre: videos kept in the vault (see theater.mjs)
   const theater = createTheater({ vaultDir: () => path.join(dataDir, "vault") });
+  // videos recorded in the animation studio, kept on a Theatre shelf (studioVideo.mjs)
+  const studioVideo = createStudioVideo({ tmpDir: () => path.join(dataDir, "letter-studio", "tmp"), theater, vaultDir: () => path.join(dataDir, "vault") });
   // Jellyfin in the Theatre: its sign-in token is kept in the data folder and never sent to a page (see jellyfin.mjs)
   const jellyfin = createJellyfin({ file: () => path.join(dataDir, "theater-jellyfin.json"), cacheDir: () => path.join(dataDir, "theater-jellyfin-index") });
   // Classic opened on its own (a plain browser tab), paired with this desktop to use its relay (see pairs.mjs)
@@ -416,6 +421,30 @@ export function deskServer() {
     const parts = url.pathname.split("/").filter(Boolean).slice(1); // after "api"
     const m = req.method;
     const L = library();
+    // a page in toddler mode: some things are refused outright, more below where they're about particular things
+    const kid = Boolean(req.headers[KID_HEADER]);
+    if (kid && kidClosed(parts)) return send(res, 403, { error: kidClosed(parts) });
+    // Symbol Land Animation Studio's own characters, if this desktop has any: kept in the data folder, never in the code
+    if (parts[0] === "letter-studio" && parts[1] === "video" && m === "POST") {
+      try {
+        const q = Object.fromEntries(url.searchParams.entries());
+        return send(res, 200, await studioVideo.save(req, { ...q, kid }));
+      } catch (e) {
+        return send(res, e?.status || 400, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (parts[0] === "letter-studio" && (parts[1] === "letters.js" || parts[1] === "cast.js") && m === "GET") {
+      let js = parts[1] === "cast.js" ? "window.CAST = [];" : "window.HER_LETTERS = [];\n";
+      try {
+        js = fs.readFileSync(path.join(dataDir, "letter-studio", parts[1]), "utf8");
+      } catch {
+        /* none here */
+      }
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache");
+      return res.end(js);
+    }
     // SEASIDE's own voices (omargVoices.mjs: the OMARG engine, sherpa-onnx), as a voice engine at /api/voices/v1/…
     if (parts[0] === "voices" && parts[1] === "v1") {
       voices ??= OV.createVoices(path.join(dataDir, "voices"));
@@ -897,13 +926,16 @@ export function deskServer() {
         if (parts[1] === "upload") {
           if (m === "GET") return send(res, 200, theater.uploadState(p));
           if (m === "DELETE") return send(res, 200, (theater.dropUpload(p), { ok: true }));
+          if (m === "POST" && kid && kidTheater("upload", {}, p, theater.kidOwn())) return send(res, 403, { error: kidTheater("upload", {}, p, theater.kidOwn()) });
           if (m === "POST" && p.whole) return send(res, 200, await theater.uploadWhole(p, req));
           if (m === "POST") return send(res, 200, theater.uploadPiece({ ...p, sha256: req.headers["x-sha256"] }, await readBody(req, PIECE_MAX)));
         }
         if (m === "POST") {
           const b = JSON.parse((await readBody(req, 2_000_000)).toString("utf8") || "{}");
+          const no = kid ? kidTheater(parts[1], b, p, theater.kidOwn()) : "";
+          if (no) return send(res, 403, { error: no });
           if (parts[1] === "have") return send(res, 200, { have: theater.have(b.items) });
-          if (parts[1] === "shelf") return send(res, 200, { shelf: theater.mkShelf(b.name, b.device) });
+          if (parts[1] === "shelf") return send(res, 200, { shelf: theater.mkShelf(b.name, b.device, b.kids === true) });
           // a shelf, or a show inside one, added to another shelf (moved there); a shelf renamed
           if (parts[1] === "add-to-shelf") return send(res, 200, theater.addToShelf(String(b.shelf ?? ""), String(b.folder ?? ""), String(b.to ?? "")));
           if (parts[1] === "rename-shelf") return send(res, 200, theater.renameShelf(String(b.shelf ?? ""), b.name));
@@ -1000,6 +1032,8 @@ export function deskServer() {
         if (m === "POST") {
           const b = JSON.parse((await readBody(req, 100_000)).toString("utf8") || "{}");
           if ([b.path, b.into].some(isDevicePath)) return send(res, 403, { error: "Files shared from another device can be opened and downloaded here, not changed." });
+          const no = kid ? kidFiles(parts[1], b, theater.kidOwn().path) : "";
+          if (no) return send(res, 403, { error: no });
           if (parts[1] === "mkdir") return send(res, 200, { path: F.mkdir(b.path, b.name, local) });
           if (parts[1] === "unzip") return send(res, 200, F.unzip(b.path, local));
           if (parts[1] === "move") return send(res, 200, { path: F.move(b.path, { name: b.name, into: b.into }, local) });
@@ -1017,6 +1051,13 @@ export function deskServer() {
         }
       } catch (e) {
         return send(res, e?.status || (e?.code === "ENOENT" ? 404 : 400), { error: e?.code === "ENOENT" ? "That isn't there any more." : e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (parts[0] === "mac" && parts[1] === "dt-models" && m === "GET") {
+      try {
+        return send(res, 200, { models: JSON.parse(fs.readFileSync(path.join(dataDir, "draw-things-models.json"), "utf8")) });
+      } catch {
+        return send(res, 200, { models: [] });
       }
     }
     // the Mac that last ran the setup (curl …/mac | bash), for filling in engine addresses
@@ -1547,6 +1588,18 @@ export function deskServer() {
         const from = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
         if (from && !/^(127\.|::1$)/.test(from)) fs.writeFileSync(path.join(dataDir, "mac.json"), JSON.stringify({ address: from, at: Date.now(), audioPort: 15666, musicPort: 11235 }));
         return send(res, 200, `Sent to the desktop (${name}).\n`, "text/plain; charset=utf-8");
+      }
+      // Draw Things' models: GET is the little script run on the Mac, POST is what it sends back (names only)
+      if (url.pathname === "/mac/dt-models") {
+        if (req.method === "POST") {
+          const found = parseDtModels((await readBody(req, 500_000)).toString("utf8"));
+          if (!found.length) return send(res, 400, "No models were found in that folder, so nothing changed.\n", "text/plain; charset=utf-8");
+          fs.writeFileSync(path.join(dataDir, "draw-things-models.json"), JSON.stringify(found));
+          return send(res, 200, `PDA SEASIDE now knows ${found.length} Draw Things model${found.length === 1 ? "" : "s"}.\n`, "text/plain; charset=utf-8");
+        }
+        const script = fs.readFileSync(path.join(root, "scripts", "mac-dt-models.sh"), "utf8").replace(/\r\n/g, "\n");
+        const origin = `${String(req.headers["x-forwarded-proto"] || "http").split(",")[0]}://${String(req.headers.host || "").replace(/[^\w.:\[\]-]/g, "")}`;
+        return send(res, 200, script.replaceAll("__DESKTOP__", origin), "text/plain; charset=utf-8");
       }
       if (MAC[url.pathname] && req.method === "GET") {
         // Unix line endings whatever this computer's copy has (bash on the Mac stops at a stray \r)

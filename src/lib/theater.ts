@@ -6,15 +6,17 @@ import { useSyncExternalStore } from "react";
 import type { QueueWhere } from "./queueOps.ts";
 import { rawUrl } from "./explorer.ts";
 import { deviceName } from "./devshare.ts";
+import { desk } from "./store.ts";
 import { sendPieces, wholeUpload } from "./uploadCore.ts";
 
 export type Video = { id: string; path: string; name: string; ext: string; shelf: string; size: number; mtime: number; seconds: number; thumb: 1 | 0 | -1; fav: boolean; watched?: boolean; device?: boolean; folder?: string;
   /** a YouTube link (played from YouTube; its title and thumbnail kept here) */ link?: "youtube"; yt?: string; start?: number; author?: string;
   /** played from a Jellyfin server (its item id), through the desktop */ jf?: string };
-export type Playlist = { id: string; name: string; items: string[]; made: number };
+/** `kids`: made while toddler mode was on (marked 🧸, so a grown-up can tell). */
+export type Playlist = { id: string; name: string; items: string[]; made: number; kids?: boolean };
 /** Shows gathered under a name ("Kids"), in an order of one's own: each item is "<shelf>/<folder inside it>". */
 export type Collection = { id: string; name: string; items: string[]; kids?: boolean };
-export type Library = { root: string; shelves: string[]; videos: Video[]; playlists?: Playlist[]; folders?: { path: string; name: string }[]; canAddFolders?: boolean; scanning?: string[]; collections?: Collection[];
+export type Library = { /** shelves made in toddler mode (🧸) */ kidShelves?: string[]; root: string; shelves: string[]; videos: Video[]; playlists?: Playlist[]; folders?: { path: string; name: string }[]; canAddFolders?: boolean; scanning?: string[]; collections?: Collection[];
   /** which device each shelf came from (the one that made it, or first backed videos up to it) */ from?: Record<string, string> };
 
 async function call<T>(url: string, body?: unknown): Promise<T> {
@@ -52,12 +54,30 @@ export function refreshLibrary(fresh = false): Promise<void> {
     }));
 }
 
+/** The playlists as the library has them now (for menus outside the Theatre). */
+export const playlistsOfLibrary = (): Playlist[] => lib?.playlists ?? [];
+
 /** The Theatre's own video for this file (by its path on disk), reading the library first if it hasn't been. */
 export async function libraryVideoAt(path: string): Promise<Video | null> {
   if (!lib) await refreshLibrary();
   const norm = (p: string) => p.split("\\").join("/").toLowerCase();
   const want = norm(path);
   return lib?.videos.find((v) => norm(v.path) === want) ?? null;
+}
+
+/** Every video the Theatre has under this folder on disk (a shelf's folder, or one inside it). */
+export async function libraryVideosUnder(dir: string): Promise<Video[]> {
+  if (!lib) await refreshLibrary();
+  const norm = (p: string) => p.split("\\").join("/").toLowerCase().replace(/\/+$/, "");
+  const root = `${norm(dir)}/`;
+  return (lib?.videos ?? []).filter((v) => !v.link && !v.jf && norm(v.path).startsWith(root));
+}
+
+/** A folder on the desktop's disk as a Theatre shelf, played from where it is. */
+export async function makeShelfOf(dir: string): Promise<string> {
+  const f = await theaterApi.addFolder(dir);
+  await refreshLibrary();
+  return f.name;
 }
 
 export function useLibrary(): { lib: Library | null; error: string } {
@@ -73,7 +93,7 @@ export const theaterApi = {
   move: (path: string, shelf: string) => call<{ path: string }>("/api/theater/move", { path, shelf }),
   addLink: (url: string, shelf: string) => call<{ id: string; shelf: string; title: string; again: boolean }>("/api/theater/link", { url, shelf }),
   dropLink: (id: string) => call<{ ok: true }>("/api/theater/link", { id, drop: true }),
-  shelf: (name: string) => call<{ shelf: string }>("/api/theater/shelf", { name, device: deviceName() }),
+  shelf: (name: string) => call<{ shelf: string }>("/api/theater/shelf", { name, device: deviceName(), kids: desk().toddler }),
   /** A shelf, or a show folder on one, added to another shelf (moved there as a folder of its own); to "" it
    *  becomes a shelf of its own. */
   addToShelf: (shelf: string, folder: string, to: string) => call<{ shelf: string; folder: string }>("/api/theater/add-to-shelf", { shelf, folder, to }),
@@ -82,7 +102,7 @@ export const theaterApi = {
   renameFolder: (shelf: string, folder: string, name: string) => call<{ folder: string }>("/api/theater/rename-folder", { shelf, folder, name }),
   have: (items: { name: string; size: number }[]) => call<{ have: (string | null)[] }>("/api/theater/have", { items }),
   /** Make a playlist (no id), or change one's name or videos. */
-  playlist: (p: { id?: string; name?: string; items?: string[] }) => call<Playlist>("/api/theater/playlist", p),
+  playlist: (p: { id?: string; name?: string; items?: string[]; kids?: boolean }) => call<Playlist>("/api/theater/playlist", p),
   dropPlaylist: (id: string) => call<{ ok: true }>("/api/theater/playlist", { id, drop: true }),
   /** Make a collection (no id), or change its name, its shows, or where it sits among the others (at). */
   collection: (c: { id?: string; name?: string; items?: string[]; at?: number; kids?: boolean }) => call<Collection>("/api/theater/collection", c),
@@ -96,7 +116,7 @@ export const theaterApi = {
 
 /** Change a playlist on the desktop, and in the list here straight away. */
 export async function changePlaylist(p: { id?: string; name?: string; items?: string[] }) {
-  const saved = await theaterApi.playlist(p);
+  const saved = await theaterApi.playlist(!p.id && desk().toddler ? { ...p, kids: true } : p);
   if (lib) {
     const others = (lib.playlists ?? []).filter((x) => x.id !== saved.id);
     lib = { ...lib, playlists: p.id ? (lib.playlists ?? []).map((x) => (x.id === saved.id ? saved : x)) : [...others, saved] };

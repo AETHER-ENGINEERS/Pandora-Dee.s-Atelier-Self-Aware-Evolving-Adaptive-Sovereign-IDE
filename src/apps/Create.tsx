@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, ExternalLink, FilePlus2, FileText, Images, Palette, RefreshCw, Save, Settings2, Sparkles, Square, Trash2, Wrench } from "lucide-react";
 import { desk, useDesk } from "../lib/store.ts";
-import { makePictures, savePictures } from "../lib/media.ts";
+import { makePictures, savePictures, engineAllowed, engineModels, pictureModels } from "../lib/media.ts";
+import { editingModel } from "../lib/studioPictures.ts";
 import { EnginesDialog } from "./Engines.tsx";
 import { Confirm } from "../ui/common.tsx";
 import { openMenu, type MenuItem } from "../ui/ContextMenu.tsx";
@@ -375,6 +376,22 @@ function Imagine({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
   const [setup, setSetup] = useState(false);
   const stop = useRef<AbortController | null>(null);
   const [running, setRunning] = useState(false);
+  // which model to make with, chosen here (remembered for each engine); blank is whatever the engine is set to
+  const [models, setModels] = useState<{ id: string; label: string; current?: boolean }[]>([]);
+  const [model, setModel] = useState("");
+  const [modelNote, setModelNote] = useState("");
+  const modelKey = `pdd-imagine-model:${engine?.id ?? ""}`;
+  const lookForModels = () => {
+    setModels([]);
+    setModel(localStorage.getItem(modelKey) ?? "");
+    setModelNote("");
+    if (!engine || engine.kind === "openai") return;
+    const why = engineAllowed(engine.url);
+    if (why) return setModelNote(why);
+    const list = engine.kind === "a1111" ? pictureModels(engine) : engineModels(engine).then((ids) => ids.map((id) => ({ id, label: id })));
+    list.then(setModels, (e) => setModelNote(e instanceof Error ? e.message : String(e)));
+  };
+  useEffect(lookForModels, [engine?.id, engine?.url, setup]);
 
   const go = async () => {
     if (!engine || !prompt.trim()) return;
@@ -385,7 +402,9 @@ function Imagine({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
     setStatus("Starting…");
     try {
       const [, w, h] = SIZES[size];
-      const pics = await makePictures(engine, { prompt: prompt.trim(), negative: negative.trim(), width: w, height: h, count, seed: seed.trim() ? Number(seed) : undefined }, setStatus, ctl.signal);
+      const chosen = models.some((m) => m.id === model) ? model : "";
+      const how = editingModel(chosen);
+      const pics = await makePictures({ ...engine, ...(chosen ? { model: chosen } : {}), ...(how ? { steps: how.steps } : {}) }, { prompt: prompt.trim(), negative: negative.trim(), width: w, height: h, count, seed: seed.trim() ? Number(seed) : undefined }, setStatus, ctl.signal);
       setStatus("Saving…");
       const paths = await savePictures(pics, prompt);
       session = [...paths.map((p) => ({ path: p, prompt })), ...session].slice(0, 60);
@@ -415,6 +434,20 @@ function Imagine({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
             Add the server that makes the pictures: ComfyUI, Draw Things (on a Mac), Automatic1111/Forge, or an OpenAI-style image
             service. <button className="btn small" onClick={() => setSetup(true)}>Add one</button>
           </div>
+        ) : null}
+        {engine && engine.kind !== "openai" ? (
+          <>
+            <div className="row">
+              <select className="select grow" value={models.some((m) => m.id === model) ? model : ""} onChange={(e) => (setModel(e.target.value), localStorage.setItem(modelKey, e.target.value))} aria-label="Model">
+                <option value="">The engine's own model</option>
+                {models.map((m) => <option key={m.id} value={m.id}>{m.label}{m.current ? " (selected in Draw Things)" : ""}</option>)}
+              </select>
+              <button className="icon-btn" data-tip="Look for models again" aria-label="Look for models again" onClick={lookForModels}>
+                <RefreshCw size={15} />
+              </button>
+            </div>
+            {modelNote ? <div className="small faint">{modelNote}</div> : /kontext|qwen.*edit/i.test(model) ? <div className="small faint">This model is made for changing a picture; from words alone another one usually does better.</div> : null}
+          </>
         ) : null}
         <textarea className="input" rows={5} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the picture: who or what, where, the light, the style…" aria-label="Prompt" onKeyDown={(e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && void go()} />
         <details>

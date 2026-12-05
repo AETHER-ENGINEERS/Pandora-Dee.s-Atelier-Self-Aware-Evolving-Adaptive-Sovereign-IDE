@@ -1,6 +1,7 @@
 import "./styles.css";
 import { bootHeart } from "./lib/heart.ts";
 import { bootDesk } from "./lib/deskBoot.ts";
+import { markToddlerRequests } from "./lib/kidFetch.ts";
 
 // The desktop lives on localhost; 127.0.0.1 is where apps and games run, kept apart from it.
 if (location.hostname === "127.0.0.1") location.replace(location.href.replace("//127.0.0.1", "//localhost"));
@@ -18,6 +19,9 @@ void (async () => {
     import("./lib/xdc.ts"),
     import("./lib/install.ts"),
   ]);
+
+  // in toddler mode the desktop is told so with every request, and refuses what isn't a child's to do
+  markToddlerRequests(() => desk().toddler);
 
   // A handle for poking at the running desktop from the console while developing.
   if (import.meta.env.DEV) Object.assign(window, { __pdd: { desk, xdc } });

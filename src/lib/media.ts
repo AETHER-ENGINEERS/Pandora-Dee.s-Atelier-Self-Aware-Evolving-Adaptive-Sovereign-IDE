@@ -149,9 +149,27 @@ export async function comfyInfo(e: Engine): Promise<{ checkpoints: string[]; yue
 /** The models an engine has, for choosing from a list (Scan in its settings): ComfyUI's checkpoints, an
  *  Automatic1111-style server's models, an OpenAI-style service's models, the music bridge's or mlx-serve's
  *  downloaded music models. Throws with the engine's own answer when it doesn't list them. */
+/** The models a Draw Things / Automatic1111 server offers. Automatic1111 lists its own; Draw Things can't, so there it's
+ *  the one selected in it now, and those the Mac reported (server/dtModels.mjs). */
+export async function pictureModels(e: ImageEngine | SongEngine): Promise<{ id: string; label: string; current?: boolean }[]> {
+  try {
+    const list = (await json<{ title?: string; model_name?: string }[]>(e, "/sdapi/v1/sd-models", { timeout: 30 })).map((m) => m.title || m.model_name || "").filter(Boolean);
+    if (list.length) return list.map((id) => ({ id, label: id }));
+  } catch {
+    /* Draw Things has no list: below */
+  }
+  const now = String((await json<{ model?: string }>(e, "/sdapi/v1/options", { timeout: 30 })).model ?? "");
+  const told = await fetch("/api/mac/dt-models").then((r) => r.json() as Promise<{ models?: { file: string; name: string }[] }>, () => ({ models: [] }));
+  const out = (told.models ?? []).map((m) => ({ id: m.file, label: m.name, current: m.file === now }));
+  if (now && !out.some((m) => m.id === now)) out.unshift({ id: now, label: now.replace(/\.(ckpt|safetensors)$/i, "").replace(/_/g, " "), current: true });
+  return out;
+}
+/** The model to name in a request: only a real model file or an Automatic1111 title, never a half-remembered name. */
+const asModel = (m?: string) => (m && /\.(ckpt|safetensors)( \[\w+\])?$/i.test(m) ? { model: m } : {});
+
 export async function engineModels(e: ImageEngine | SongEngine): Promise<string[]> {
   if (e.kind === "comfyui" || e.kind === "yue2-comfyui") return (await comfyInfo(e)).checkpoints;
-  if (e.kind === "a1111") return (await json<{ title?: string; model_name?: string }[]>(e, "/sdapi/v1/sd-models", { timeout: 30 })).map((m) => m.title || m.model_name || "").filter(Boolean);
+  if (e.kind === "a1111") return (await pictureModels(e)).map((m) => m.id);
   const ids = async (path: string) => ((await json<{ data?: { id: string }[] }>(e, path, { timeout: 30 })).data ?? []).map((m) => m.id).filter(Boolean);
   if (e.kind === "openai") {
     const all = await ids("/models");
@@ -219,7 +237,7 @@ export async function makePictures(e: ImageEngine, a: PictureAsk, progress: Prog
   }
   if (e.kind === "a1111") {
     const j = await json<{ images?: string[] }>(e, "/sdapi/v1/txt2img", {
-      body: { prompt: a.prompt, negative_prompt: a.negative || "", width: a.width, height: a.height, steps: e.steps || 20, seed, batch_size: count, n_iter: 1 },
+      body: { ...asModel(e.model), prompt: a.prompt, negative_prompt: a.negative || "", width: a.width, height: a.height, steps: e.steps || 20, seed, batch_size: count, n_iter: 1 },
       timeout: 600,
       signal,
     });
@@ -242,7 +260,7 @@ export async function makePictures(e: ImageEngine, a: PictureAsk, progress: Prog
   return runComfy(e, wf, "images", progress, signal);
 }
 
-export type EditAsk = { prompt: string; image: Blob; width: number; height: number; transparent?: boolean };
+export type EditAsk = { prompt: string; image: Blob; width: number; height: number; transparent?: boolean; /** img2img engines: how much may change, 0..1 */ strength?: number; /** img2img engines: guidance, when the model wants its own */ guidance?: number };
 /** An OpenAI-style image size near the asked shape (the sizes gpt-image-1 takes). */
 const editSize = (w: number, h: number) => (w > h * 1.15 ? "1536x1024" : h > w * 1.15 ? "1024x1536" : "1024x1024");
 const toB64 = async (b: Blob) => {
@@ -284,7 +302,7 @@ export async function editPicture(e: ImageEngine, a: EditAsk, progress: Progress
   }
   if (e.kind === "a1111") {
     const j = await json<{ images?: string[] }>(e, "/sdapi/v1/img2img", {
-      body: { init_images: [await toB64(a.image)], prompt: a.prompt, denoising_strength: 0.55, width: a.width, height: a.height, steps: e.steps || 20, seed: randomSeed() },
+      body: { ...asModel(e.model), init_images: [await toB64(a.image)], prompt: a.prompt, denoising_strength: a.strength ?? 0.55, ...(a.guidance ? (/\.ckpt$/i.test(e.model ?? "") ? { guidance_scale: a.guidance } : { cfg_scale: a.guidance }) : {}), width: a.width, height: a.height, steps: e.steps || 20, seed: randomSeed() },
       timeout: 600,
       signal,
     });

@@ -1,0 +1,785 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Animation Studio</title>
+<style>
+  :root { --bg:#1b1530; --panel:#27203f; --line:#3d3360; --ink:#f3efff; --soft:#b7abd8; --a:#bd72f3; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,"Segoe UI",sans-serif; }
+  button,input,select,textarea { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:5px 9px; }
+  textarea { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:6px 9px; }
+  button { cursor:pointer; } button.on { background:var(--a); border-color:var(--a); color:#fff; }
+  input[type=range] { padding:0; width:110px; vertical-align:middle; } input[type=number] { width:64px; } input[type=file] { display:none; }
+  [hidden] { display:none !important; }
+  #app { display:flex; flex-direction:column; height:100%; }
+  .bar { display:flex; gap:7px; align-items:center; padding:6px 8px; background:var(--panel); flex-wrap:wrap; }
+  .soft { color:var(--soft); } .grow { flex:1; }
+  #mid { flex:1; display:flex; min-height:0; }
+  #stage { flex:1; min-width:0; position:relative; touch-action:none; background:#120e22; }
+  #stage canvas { position:absolute; inset:0; margin:auto; max-width:100%; max-height:100%; }
+  #side { width:260px; overflow-y:auto; background:var(--panel); padding:8px; display:flex; flex-direction:column; gap:8px; }
+  #side h3 { margin:4px 0 0; font-size:14px; }
+  #side label { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .moment { border:1px solid var(--line); border-radius:9px; padding:6px; display:flex; gap:5px; align-items:center; }
+  .moment.on { border-color:var(--a); } .moment span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .moment button { padding:1px 6px; }
+  dialog { background:var(--panel); color:var(--ink); border:1px solid var(--a); border-radius:14px; width:min(520px,96vw); }
+  dialog::backdrop { background:#000a; }
+  dialog label { display:block; margin:8px 0 4px; color:var(--soft); }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .got { border:1px solid var(--line); border-radius:10px; padding:6px; } .got img { width:100%; border-radius:8px; background:#fff; display:block; margin-bottom:6px; }
+  #hint { position:absolute; left:50%; top:8px; transform:translateX(-50%); background:var(--a); color:#fff; border-radius:18px; padding:5px 14px; pointer-events:none; text-align:center; max-width:94%; z-index:2; }
+  #rigbar { position:absolute; left:50%; bottom:8px; transform:translateX(-50%); display:flex; gap:6px; z-index:2; }
+  @media (pointer:coarse) { button,select,input[type=number],#line { min-height:40px; } input[type=range] { height:30px; width:130px; } }
+  @media (max-width:700px) { #mid { flex-direction:column; } #side { width:auto; max-height:44%; } .bar { flex-wrap:nowrap; overflow-x:auto; } .bar>* { flex:none; white-space:nowrap; } .bar .grow { display:none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <select id="who" aria-label="Characters"></select><button id="join" title="Invite another one onto the stage">+ Invite</button><button id="leave" title="The chosen one leaves the stage (they can be invited again)">⌂ Send home</button>
+    <select id="scene" aria-label="Background"><option value="park">Park</option><option value="room">Bedroom</option><option value="night">Night town</option><option value="own">My own picture…</option></select>
+    <button id="fluid" class="on">Fluid</button><button id="stepped">Frame by frame</button>
+    <label>Speed <input type="range" id="speed" min="0.25" max="3" step="0.05" value="1"></label>
+    <label id="smoothL">Fluidity <input type="range" id="smooth" min="0" max="100" value="55"></label>
+    <label>FPS <input type="number" id="fps" min="1" max="60" value="12"></label>
+    <span class="grow"></span>
+    <select id="import" aria-label="Bring in"><option value="">⤓ Bring in…</option><option value="drawing">A drawing, to give joints</option><option value="bg">A background picture</option><option value="friends">Symbol Land friends</option><option value="char">A character file</option><option value="export">Save this character as a file</option></select>
+    <button id="magic" title="Make or change pictures with the home picture maker (Draw Things)">✨ Create</button>
+    <button id="direct">🎬 Director</button>
+    <button id="panel" title="Show or hide the controls">☰</button>
+    <button id="rec">● Record</button>
+  </div>
+  <div id="mid">
+    <div id="stage"><div id="hint" hidden></div><canvas id="view" width="1280" height="720"></canvas><div id="rigbar" hidden><button id="rigundo">↶ Undo dot</button><button id="rignext">Skip / next ›</button><button id="rigstop">Cancel</button></div></div>
+    <div id="side">
+      <div id="perform">
+        <h3>Walking</h3>
+        <div id="presets" style="display:flex;flex-wrap:wrap;gap:5px;margin:6px 0"></div>
+        <div id="tune" style="display:flex;flex-direction:column;gap:4px"></div>
+        <label style="margin-top:4px">Arms <select id="armstyle"><option value="alternate">Take turns</option><option value="together">Swing together</option></select></label>
+        <button id="keepwalk" style="margin-top:6px">Save as my own walk</button>
+        <h3 style="margin-top:12px">Actions</h3>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px"><button data-act="wave">Wave</button><button data-act="jump">Jump</button><button data-act="dance">Dance</button><button data-act="bow">Bow</button><button data-act="shake">Shake head</button></div>
+        <div id="poses" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px"></div>
+        <h3 style="margin-top:12px">Face</h3>
+        <div id="faces" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px"><button data-face="" class="on">Usual</button><button data-face="happy">Happy</button><button data-face="surprised">Surprised</button><button data-face="sleepy">Sleepy</button></div>
+        <h3 style="margin-top:12px">Say</h3>
+        <div style="display:flex;gap:5px;margin-top:6px"><input id="line" enterkeyhint="send" class="grow" maxlength="90" placeholder="Hello!" style="min-width:0"><button id="say">Say</button></div>
+        <label style="margin-top:6px">Mouth opens <input type="number" id="times" min="1" max="60" placeholder="auto"></label>
+        <label style="margin-top:12px">Size <input type="range" id="size" min="0.3" max="2.5" step="0.05" value="1"></label>
+        <p class="soft" style="margin:4px 0">Tap a character to choose it. Two fingers make it bigger or smaller.</p>
+        <button id="rig" style="margin-top:10px">Bring in a drawing and give it joints</button>
+      </div>
+      <div id="director" hidden>
+        <h3>Moments, in order</h3>
+        <p class="soft" style="margin:4px 0">Draw a path on the stage, then add it. Say lines and actions use what's typed or chosen.</p>
+        <div style="display:flex;gap:5px;margin-bottom:6px"><input id="dline" class="grow" maxlength="90" enterkeyhint="done" placeholder="What does the chosen one say?" style="min-width:0"><input type="number" id="dtimes" min="1" max="60" placeholder="mouth" title="How many times the mouth opens (blank: by the words)"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px"><button id="addwalk">+ Walk that path</button><button id="addsay">+ Say it</button><select id="addact"><option value="">+ Action…</option><option value="wave">Wave</option><option value="jump">Jump</option><option value="dance">Dance</option><option value="bow">Bow</option><option value="shake">Shake head</option></select><button id="addwait">+ Wait</button><button id="addmeet" title="Nobody goes past this until everyone has arrived">+ Meet up</button></div>
+        <div style="display:flex;gap:5px;margin-top:8px"><button id="atonce">All at once</button><button id="taketurns">Take turns</button></div>
+        <p class="soft" style="margin:4px 0">All at once: tap a character, draw, add; then the next. They all move together.</p>
+        <div id="moments" style="display:flex;flex-direction:column;gap:5px;margin:8px 0"></div>
+        <div style="display:flex;gap:5px"><button id="playall" class="on">▶ Play the scene</button><button id="clear">Clear</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+<dialog id="maker">
+  <div class="row"><button id="mbg" class="on">A new background</button><button id="mchar">Change this character</button><span class="grow"></span><button id="mclose">✕</button></div>
+  <label for="mmodel">Model</label>
+  <select id="mmodel" style="width:100%"><option value="">The one set up already</option></select>
+  <div id="mnote" class="soft" style="font-size:12px"></div>
+  <label for="mprompt" id="mlabel">What place should it be?</label>
+  <input id="mprompt" maxlength="300" style="width:100%">
+  <div id="mideas" class="row" style="margin-top:6px"></div>
+  <label for="mlook">Look</label>
+  <select id="mlook" style="width:100%"></select>
+  <input id="mown" maxlength="300" placeholder="Describe your own look: oil painting, paper cut-out, neon…" style="width:100%;margin-top:6px" hidden>
+  <label for="mfull">Exactly what will be sent (change any of it)</label>
+  <textarea id="mfull" rows="4" maxlength="1500" style="width:100%;resize:vertical"></textarea>
+  <button id="mreset" style="margin-top:4px" hidden>↺ Put it back together from the choices above</button>
+  <label id="mhow" hidden>How much may change <input type="range" id="mstrength" min="0.3" max="0.85" step="0.05" value="0.6"></label>
+  <div class="row" style="margin-top:10px"><button id="mgo" class="on">Make it</button><span id="mstate" class="soft"></span></div>
+  <div id="mfun" style="font-size:26px;min-height:34px;text-align:center"></div>
+  <div id="mgot" style="display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow-y:auto"></div>
+</dialog>
+<input type="file" id="file" accept="image/*">
+<input type="file" id="bgfile" accept="image/*">
+<input type="file" id="charfile" accept=".json,application/json">
+<script src="/api/letter-studio/cast.js"></script>
+<script src="examples-cast.js"></script>
+<script src="chars.js"></script>
+<script src="video.js"></script>
+<script src="zoom.js"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s), W = 1280, H = 720;
+const view = $("#view"), g = view.getContext("2d");
+const make = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("That picture couldn't be read.")); i.src = src; });
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("anim." + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("anim." + k, JSON.stringify(v)); } catch { hint("There isn't room to keep that on this device."); } } };
+let hintT = 0;
+function hint(t, stay) { const h = $("#hint"); h.textContent = t; h.hidden = !t; clearTimeout(hintT); if (t && !stay) hintT = setTimeout(() => (h.hidden = true), 3500); }
+
+/* ---------- walks ---------- */
+let armStyle = "alternate";
+const TUNE = [["step", "Steps", 0.5, 4], ["legs", "Leg swing", 0, 45], ["arms", "Arm swing", 0, 60], ["bob", "Bounce", 0, 40], ["lean", "Lean", -20, 25], ["tail", "Tail", 0, 40], ["sway", "Dress sway", 0, 80], ["pace", "Ground speed", 40, 520], ["hop", "Hop height", 0, 90]];
+const WALKS = {
+  Stroll: { sway: 28, step: 1.4, legs: 18, arms: 14, bob: 8, lean: 2, tail: 10, pace: 150, hop: 0 },
+  March: { sway: 20, step: 1.7, legs: 30, arms: 45, bob: 6, lean: 0, tail: 6, pace: 190, hop: 0 },
+  Run: { sway: 60, step: 2.9, legs: 40, arms: 52, bob: 22, lean: 13, tail: 26, pace: 430, hop: 0 },
+  Sneak: { sway: 10, step: 0.8, legs: 24, arms: 8, bob: 3, lean: 19, tail: 4, pace: 75, hop: 0 },
+  Hop: { sway: 40, step: 1.5, legs: 10, arms: 24, bob: 0, lean: 3, tail: 22, pace: 180, hop: 70 },
+  Skip: { sway: 46, step: 2.1, legs: 28, arms: 34, bob: 10, lean: -4, tail: 20, pace: 250, hop: 34 },
+};
+let mine = store.get("walks", {}), walkName = "Stroll", walk = { ...WALKS.Stroll };
+async function pose_(name) {
+  const r = await rigOf(name); if (!r) return; me.rig = r; rig = r; me.joints = {}; me.path = []; poseUI();
+}
+function poseUI() {
+  const box = $("#poses"); if (!box) return; box.textContent = "";
+  const home = me.rig?.poseOf || me.rig?.name, base = everyone().find((c) => c.name === home); if (!base?.poses) return;
+  for (const [label, name] of [["Stand", home], ["Sit", base.poses.sit], ["Lie down", base.poses.loaf]]) { if (!name) continue; const b = document.createElement("button"); b.textContent = label; b.className = me.rig.name === name ? "on" : ""; b.onclick = () => pose_(name); box.append(b); }
+}
+function walkUI() {
+  const box = $("#presets"); box.textContent = "";
+  for (const n of Object.keys({ ...WALKS, ...mine })) { const b = document.createElement("button"); b.textContent = n; b.className = n === walkName ? "on" : ""; b.onclick = () => { walkName = me.walkName = n; walk = me.walk = { ...(mine[n] || WALKS[n]) }; walkUI(); }; box.append(b); }
+  const t = $("#tune"); t.textContent = "";
+  for (const [k, label, a, z] of TUNE) { const l = document.createElement("label"), r = document.createElement("input"); r.type = "range"; r.min = a; r.max = z; r.step = k === "step" ? 0.1 : 1; r.value = walk[k]; r.oninput = () => (walk[k] = +r.value); l.append(label, r); t.append(l); }
+}
+$("#armstyle").onchange = (e) => (armStyle = e.target.value);
+$("#keepwalk").onclick = async () => { const n = (await askWords("A name for this walk", "My walk")).slice(0, 20); if (!n) return; if (WALKS[n]) return hint("Pick a name of your own."); mine[n] = { ...walk }; store.set("walks", mine); walkName = n; walkUI(); };
+
+/* ---------- rigs ---------- */
+// a rig: the drawing, and for each part an outline (points as parts of the picture) and the joint it turns about
+const PARTS = {
+  front: [["tail", "the tail"], ["leftLeg", "the leg on the left"], ["rightLeg", "the leg on the right"], ["skirt", "the long dress or skirt, from the waist down"], ["body", "the body (down to the waist)"], ["leftArm", "the arm on the left"], ["rightArm", "the arm on the right"], ["head", "the head (with hair)"]],
+  side: [["backFar", "the far back leg"], ["frontFar", "the far front leg"], ["tail", "the tail"], ["backNear", "the near back leg"], ["frontNear", "the near front leg"], ["skirt", "a long dress or skirt (if there is one)"], ["body", "the body"], ["head", "the head"]],
+};
+// the white paper round a drawing becomes see-through (only what's reached from the edges)
+function paperOff(img) {
+  const k = Math.min(1, 1000 / Math.max(img.width, img.height)), c = make(img.width * k, img.height * k), x = c.getContext("2d", { willReadFrequently: true });
+  x.drawImage(img, 0, 0, c.width, c.height);
+  const w = c.width, h = c.height, px = x.getImageData(0, 0, w, h), d = px.data, seen = new Uint8Array(w * h), todo = [];
+  for (let i = 0; i < w; i++) todo.push(i, (h - 1) * w + i);
+  for (let j = 0; j < h; j++) todo.push(j * w, j * w + w - 1);
+  while (todo.length) {
+    const i = todo.pop(); if (seen[i]) continue; seen[i] = 1;
+    const p = i * 4; if (d[p + 3] > 20 && !(d[p] > 232 && d[p + 1] > 232 && d[p + 2] > 232)) continue;
+    d[p + 3] = 0;
+    const a = i % w; if (a > 0) todo.push(i - 1); if (a < w - 1) todo.push(i + 1); if (i >= w) todo.push(i - w); if (i < w * (h - 1)) todo.push(i + w);
+  }
+  x.putImageData(px, 0, 0); return c;
+}
+async function build(def) {
+  if (def.parts[def.order?.[0]]?.img) return buildMade(def);
+  const art = paperOff(await load(def.src)), w = art.width, h = art.height, parts = [];
+  let left = w, right = 0, top = h, bottom = 0;
+  for (const [name] of PARTS[def.view]) {
+    const p = def.parts[name]; if (!p || p.points.length < 3) continue;
+    const pts = p.points.map(([a, b]) => [a * w, b * h]);
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), x0 = Math.max(0, Math.min(...xs)), y0 = Math.max(0, Math.min(...ys)), x1 = Math.min(w, Math.max(...xs)), y1 = Math.min(h, Math.max(...ys));
+    const c = make(x1 - x0, y1 - y0), x = c.getContext("2d");
+    const trace = (list) => { x.beginPath(); list.forEach(([a, b], i) => (i ? x.lineTo(a - x0, b - y0) : x.moveTo(a - x0, b - y0))); x.closePath(); };
+    x.save(); trace(pts); x.clip(); x.drawImage(art, -x0, -y0);
+    // an arm drawn over the body is taken out of the body (or dress), so no copy of it stays behind
+    if (def.view === "front" && (name === "body" || name === "skirt")) {
+      x.globalCompositeOperation = "destination-out";
+      for (const arm of ["leftArm", "rightArm"]) { const o = def.parts[arm]; if (o && !(def.mirror && def.mirror[arm])) { trace(o.points.map(([a, b]) => [a * w, b * h])); x.fill(); } }
+    }
+    x.restore();
+    // what the drawing never showed (hidden behind the arm) is filled in underneath
+    for (const f of p.fill || []) {
+      x.save(); x.globalCompositeOperation = f.over ? "source-over" : "destination-over";
+      if (f.line) { x.strokeStyle = "#0b0b0b"; x.lineWidth = f.width * w; x.lineCap = x.lineJoin = "round"; x.beginPath(); f.line.forEach(([a, b], i) => (i ? x.lineTo(a * w - x0, b * h - y0) : x.moveTo(a * w - x0, b * h - y0))); x.stroke(); }
+      else { trace(f.points.map(([a, b]) => [a * w, b * h])); x.fillStyle = f.colour; x.fill(); }
+      x.restore();
+    }
+    parts.push({ name, img: c, x: x0, y: y0, jx: p.joint[0] * w, jy: p.joint[1] * h });
+    left = Math.min(left, x0); right = Math.max(right, x1); top = Math.min(top, y0); bottom = Math.max(bottom, y1);
+  }
+  // a far limb with nothing to show borrows the near one while it moves, kept behind: an arm mirrored, a leg as it is
+  for (const [name, from, flip] of [...Object.entries(def.mirror || {}).map((m) => [...m, true]), ...Object.entries(def.copy || {}).map((m) => [...m, false])]) {
+    const src_ = parts.find((q) => q.name === from), at_ = def.joints?.[name]; if (!src_ || !at_) continue;
+    const c = make(src_.img.width, src_.img.height), x = c.getContext("2d"); if (flip) { x.translate(c.width, 0); x.scale(-1, 1); } x.drawImage(src_.img, 0, 0);
+    const jx = at_[0] * w, jy = at_[1] * h, arm = { name, img: c, x: jx - (flip ? c.width - (src_.jx - src_.x) : src_.jx - src_.x), y: jy - (src_.jy - src_.y), jx, jy };
+    const i = parts.findIndex((q) => q.name === name); if (i >= 0) arm.still = parts.splice(i, 1)[0];
+    parts.splice(flip ? Math.max(0, parts.findIndex((q) => q.name === "skirt" || q.name === "body")) : 0, 0, arm);
+  }
+  const face = (f) => f && { x: f[0] * w, y: f[1] * h, rx: (f[2] || 0) * w, ry: (f[3] || 0) * h };
+  return { ...def, parts, eyes: (def.eyes || []).map(face), mouth: face(def.mouth), foot: bottom, mid: (left + right) / 2, tall: def.tall ? def.tall * h : bottom - top };
+}
+async function buildMade(def) {
+  const parts = []; let left = 1e9, right = 0, top = 1e9, bottom = 0;
+  for (const name of def.order) {
+    const p = def.parts[name], img = await load(p.img), c = make(img.width, img.height); c.getContext("2d").drawImage(img, 0, 0);
+    parts.push({ name, img: c, x: p.x, y: p.y, jx: p.joint[0], jy: p.joint[1], motion: p.motion });
+    left = Math.min(left, p.x); right = Math.max(right, p.x + c.width); top = Math.min(top, p.y); bottom = Math.max(bottom, p.y + c.height);
+  }
+  return { ...def, parts, eyes: def.eyes || [], mouth: def.mouth, foot: bottom, mid: (left + right) / 2, tall: Math.max(200, bottom - top) };
+}
+
+/* ---------- the performer ---------- */
+let ids = 0;
+const performer = (x) => ({ id: "a" + Date.now().toString(36) + ids++, x, y: H * 0.86, face: 1, path: [], phase: 0, walking: 0, act: "", actT: 0, mood: "", words: "", wordsT: 0, times: 0, said: 0, blink: 1 + Math.random() * 2, now: Math.random() * 5, joints: {}, rig: null, size: 1, walk: null, walkName: "Stroll" });
+let actors = [], me = performer(W * 0.35);
+let rig = null, stepped = false;
+// the drawing code works on one performer at a time
+function as(a, fn) { const was = [me, rig, walk, walkName]; me = a; rig = a.rig; walk = a.walk || walk; walkName = a.walkName; try { return fn(); } finally { a.walk = walk; a.walkName = walkName; [me, rig, walk, walkName] = was; if (a === me && a.walk) { walk = a.walk; walkName = a.walkName; } } }
+function choose(a) {
+  if (me.rig) { me.walk = walk; me.walkName = walkName; }
+  me = a; rig = a.rig; walk = a.walk || (a.walk = { ...WALKS.Stroll }); walkName = a.walkName; $("#size").value = a.size; $("#who").value = a.rig.name; walkUI(); faces(); poseUI();
+}
+const faces = () => document.querySelectorAll("[data-face]").forEach((x) => x.classList.toggle("on", x.dataset.face === me.mood));
+const deg = Math.PI / 180;
+function act(name) { me.act = name; me.actT = 0; }
+// how many times a mouth opens for a line: about once a syllable ("meow" once, "hello" twice); a number given wins
+function beats(words) {
+  return Math.min(60, words.toLowerCase().split(/\s+/).filter(Boolean).reduce((n, word) => {
+    const latin = word.replace(/[^a-z]/g, "");
+    if (!latin) return n + (/[\p{L}\p{N}\p{S}]/u.test(word) ? Math.min(6, [...word].filter((c) => /[\p{L}\p{N}\p{S}]/u.test(c)).length) : 0);
+    let v = (latin.replace(/(?<=[^aeiouy])e$/, "").match(/[aeiouy]+/g) || []).length;
+    return n + Math.max(1, v);
+  }, 0));
+}
+const BEAT = 0.24;
+function speak(words, mood, times) { me.words = words; me.times = times > 0 ? Math.min(60, Math.round(times)) : beats(words); me.said = 0; me.wordsT = Math.max(1.6, me.times * BEAT + 0.8); if (mood !== undefined) me.mood = mood; }
+function advance(dt) {
+  me.now += dt; me.actT += dt; if (me.wordsT > 0) { me.wordsT -= dt; me.said += dt; }
+  me.blink -= dt; if (me.blink < -0.13) me.blink = 2 + Math.random() * 3;
+  const to = me.path[0]; me.walking += ((to ? 1 : 0) - me.walking) * Math.min(1, dt * 8);
+  if (!to) return;
+  let go = walk.pace * dt * (0.55 + 0.45 * (me.y / H));
+  me.phase += dt * walk.step * Math.PI * 2;
+  while (me.path.length && go > 0) {
+    const p = me.path[0], dx = p.x - me.x, dy = p.y - me.y, far = Math.hypot(dx, dy);
+    if (Math.abs(dx) > 1.5) me.face = dx < 0 ? -1 : 1;
+    if (far <= go) { me.x = p.x; me.y = p.y; go -= far; me.path.shift(); }
+    else { me.x += (dx / far) * go; me.y += (dy / far) * go; go = 0; }
+  }
+}
+// where every part wants to be just now: turn (degrees), shift (picture pixels), stretch
+function pose() {
+  const k = me.walking, s = Math.sin(me.phase), t = me.now, out = { all: { r: 0, y: 0, x: 0, sy: 1 } };
+  const set = (n, v) => (out[n] = { r: 0, x: 0, y: 0, sy: 1, ...v });
+  const tall = rig.tall, u = tall / 700, breathe = Math.sin(t * 2.2) * 0.006 * (1 - k);
+  out.all.y = -(Math.abs(Math.cos(me.phase)) * walk.bob * u * k) - Math.abs(s) * walk.hop * u * 1.6 * k;
+  out.all.sy = 1 + breathe;
+  if (rig.view === "free") {
+    out.all.r = s * 7 * k + Math.sin(t * 1.3) * 1.5; out.all.y -= Math.abs(s) * 55 * u * k; out.all.sy = 1 + breathe * 3 - Math.max(0, 0.2 - Math.abs(s)) * 0.4 * k; set("body", {});
+  } else if (rig.view === "front") {
+    out.all.r = s * walk.lean * 0.12 * k + walk.lean * 0.18 * k;
+    for (const [n, side] of [["leftLeg", 1], ["rightLeg", -1]]) { const up = Math.max(0, s * side); set(n, { r: side * up * walk.legs * 0.22 * k, y: -up * walk.legs * 1.5 * u * k, sy: 1 - up * walk.legs * 0.0022 * k }); }
+    if (armStyle === "together") {
+      set("leftArm", { r: s * walk.arms * 0.45 * k + Math.sin(t * 1.7) * 1.2 });
+      set("rightArm", { r: s * walk.arms * 0.45 * k - Math.sin(t * 1.7) * 1.2 });
+    } else {
+      // opposite one another: one swings out and forward while the other draws back in, then they trade
+      const out_ = Math.max(0, s), back = Math.max(0, -s), A = walk.arms * 0.55 * k;
+      set("leftArm", { r: A * out_ + Math.sin(t * 1.7) * 1.2, sy: 1 - back * 0.1 * k });
+      set("rightArm", { r: -A * back - Math.sin(t * 1.7) * 1.2, sy: 1 - out_ * 0.1 * k });
+    }
+    set("head", { r: Math.sin(me.phase * 2) * 1.6 * k + Math.sin(t * 0.9) * 0.8, y: Math.sin(t * 2.2 + 1) * 1.2 * u });
+    set("body", {});
+    set("tail", { r: Math.sin(t * 2.1) * 4 + Math.sin(me.phase) * walk.tail * 0.5 * k });
+    if (rig.parts.some((p) => p.name === "skirt")) for (const n of ["leftLeg", "rightLeg"]) { out[n].r *= 0.45; out[n].y *= 0.6; out[n].sy = 1; }
+  } else {
+    out.all.r = walk.lean * 0.45 * k;
+    const bound = walk.step > 2.4; // running, a four-legged friend gathers and stretches
+    const swing = (ph) => ({ r: Math.sin(me.phase + ph) * walk.legs * k, y: -Math.max(0, Math.cos(me.phase + ph)) * walk.legs * 0.5 * u * k });
+    set("backNear", swing(0)); set("backFar", swing(bound ? 0.5 : Math.PI)); set("frontNear", swing(Math.PI)); set("frontFar", swing(bound ? Math.PI + 0.5 : 0));
+    set("tail", { r: Math.sin(t * 2.4) * 5 + Math.sin(me.phase) * walk.tail * 0.6 * k });
+    set("head", { r: Math.sin(me.phase * 2) * 2.4 * k + Math.sin(t * 1.1) * 1.4, y: Math.sin(me.phase * 2 + 1) * 5 * u * k });
+    set("body", { r: bound ? Math.sin(me.phase) * 3 * k : 0 });
+  }
+  const a = me.actT, front = rig.view === "front";
+  const add = (n, r = 0, y = 0) => { if (out[n]) { out[n].r += r; out[n].y += y; } };
+  if (me.act === "wave" && a < 2.2) { const e = Math.min(1, a * 4, (2.2 - a) * 4), w = Math.sin(a * 13) * 16; if (front) { if (rig.waveWith === "leftArm") { add("leftArm", (118 + w) * e); add("head", -5 * e); } else { add("rightArm", -(118 + w) * e); add("head", 5 * e); } } else { add("frontNear", -(70 + w) * e); add("head", -6 * e); } }
+  else if (me.act === "jump" && a < 0.9) { const q = a / 0.9, up = Math.sin(Math.max(0, Math.min(1, (q - 0.18) / 0.82)) * Math.PI); out.all.sy *= q < 0.18 ? 1 - Math.sin((q / 0.18) * Math.PI) * 0.12 : 1 + up * 0.03; out.all.y -= up * 190 * u; if (front) { add("leftArm", up * 70); add("rightArm", -up * 70); } else { add("frontNear", -up * 35); add("frontFar", -up * 35); add("backNear", up * 35); add("backFar", up * 35); add("tail", up * 20); } }
+  else if (me.act === "dance" && a < 4) { const e = Math.min(1, a * 3, (4 - a) * 3), b = Math.sin(a * 8); out.all.r += b * 6 * e; out.all.y -= Math.abs(b) * 30 * u * e; add("head", -b * 9 * e); if (front) { add("leftArm", (45 + b * 40) * e); add("rightArm", (-45 + b * 40) * e); } else { add("tail", b * 30 * e); add("frontNear", Math.max(0, b) * -40 * e); } }
+  else if (me.act === "bow" && a < 1.8) { const e = Math.sin(Math.min(1, a / 1.8) * Math.PI); add("head", (front ? 0 : 26) * e, (front ? 48 : 22) * u * e); out.all.sy *= 1 - e * 0.06; add("tail", e * 18); }
+  else if (me.act === "shake" && a < 1.4) { const e = Math.min(1, a * 5, (1.4 - a) * 5); add("head", Math.sin(a * 22) * 9 * e); }
+  // a long dress: it trails and swings at the hem, billows with big moves, and stirs a little when standing
+  const swish = (walk.sway ?? 28) / 28, dancing = me.act === "dance" && a < 4 ? Math.min(1, a * 3, (4 - a) * 3) : 0, leap = me.act === "jump" && a < 1.3 ? Math.sin(Math.min(1, a / 1.3) * Math.PI) : 0;
+  set("skirt", { x: 0 });
+  out.skirt.swing = (Math.sin(me.phase - 0.9) * 26 * swish * k - (front ? 0 : 20 * swish * k) + Math.sin(t * 1.4) * 4 + Math.sin(a * 8 - 1) * 60 * dancing) * u;
+  out.skirt.flare = 0.05 * swish * k + 0.2 * dancing + 0.22 * leap;
+  out.skirt.ripple = (3 + 9 * swish * k + 14 * dancing) * u;
+  // parts made in the workshop move the way they were told to
+  for (const p of rig.parts) {
+    if (!p.motion) continue;
+    const base = out[p.name] || (out[p.name] = { r: 0, x: 0, y: 0, sy: 1 }), side = p.jx < rig.mid ? 1 : -1;
+    if (p.motion === "still") Object.assign(base, { r: 0, y: 0, sy: 1 });
+    else if (p.motion === "flap") Object.assign(base, { r: Math.sin(t * (6 + 8 * k)) * (14 + 12 * k) * side });
+    else if (p.motion === "bounce") base.y = -Math.abs(Math.sin(k > 0.2 ? me.phase : t * 3)) * 22 * u;
+    else if (p.motion === "sway") Object.assign(base, { r: 0, y: 0, sy: 1, swing: (Math.sin(me.phase - 0.9) * 30 * k + Math.sin(t * 1.4) * 5) * u, ripple: (3 + 10 * k) * u, flare: 0.05 * k });
+    else if (p.motion === "nod" && !/head/.test(p.name)) base.r = Math.sin(t * 2.4) * 4;
+    else if (p.motion === "swing" && !/Leg|Arm|back|front|tail|head/.test(p.name)) base.r = Math.sin(k > 0.2 ? me.phase : t * 2) * (8 + 14 * k) * side;
+  }
+  return out;
+}
+// a side-on leg: the hip and all above it stay where they are drawn (they share lines with the body); below it the foot
+// goes forward and back, and a lifted leg draws up
+function legDown(p, j) {
+  const length = Math.max(40, p.y + p.img.height - p.jy), short = Math.max(0.7, Math.min(1.15, (1 + j.y / length) * j.sy)), far = p.img.width * 3;
+  g.save(); g.beginPath(); g.rect(p.x - far, p.y - far, far * 3, p.jy - p.y + far); g.clip(); g.drawImage(p.img, p.x, p.y); g.restore();
+  g.save(); g.translate(p.jx + j.x, p.jy); g.transform(1, 0, -Math.tan(j.r * deg * 0.85), short, 0, 0); g.translate(-p.jx, -p.jy);
+  g.beginPath(); g.rect(p.x - 1, p.jy - 1.5, p.img.width + 2, p.img.height); g.clip(); g.drawImage(p.img, p.x, p.y); g.restore();
+}
+function bendUp(p, angle, rise) {
+  const n = 48, h = p.img.height / n;
+  for (let i = 0; i < n; i++) {
+    const q = Math.max(0, Math.min(1, (p.jy - (p.y + (i + 0.5) * h)) / rise)), shift = Math.sin(angle) * rise * q ** 1.6;
+    g.drawImage(p.img, 0, i * h, p.img.width, Math.min(h + 1.2, p.img.height - i * h), p.x + shift, p.y + i * h, p.img.width, Math.min(h + 1.2, p.img.height - i * h));
+  }
+}
+// cloth is drawn in thin bands, each moved a bit more than the one above, so the waist holds and the hem flows
+function cloth(p, j) {
+  const n = 40, h = p.img.height / n, t = me.now * (me.walking > 0.5 ? 9 : 3);
+  for (let i = 0; i < n; i++) {
+    const q = (i + 0.5) / n, shift = (j.swing || 0) * q ** 1.7 + Math.sin(t - q * 5) * (j.ripple || 0) * q, wide = 1 + (j.flare || 0) * q * q;
+    const sh = Math.min(h + 1.5, p.img.height - i * h);
+    g.drawImage(p.img, 0, i * h, p.img.width, sh, p.x + (p.img.width * (1 - wide)) / 2 + shift, p.y + i * h, p.img.width * wide, sh);
+  }
+}
+// fluid: joints ease toward the pose (more fluidity, more follow-through). Frame by frame: they are exactly the pose.
+function settle(target, dt) {
+  const f = stepped ? 0 : +$("#smooth").value / 100, k = f ? 1 - Math.exp(-dt / (f * 0.14)) : 1;
+  for (const [n, v] of Object.entries(target)) { const j = (me.joints[n] ??= { ...v });
+    // the dress keeps flowing a touch behind everything else
+    const k2 = n === "skirt" && f ? 1 - Math.exp(-dt / (0.05 + f * 0.2)) : k; for (const key in v) j[key] = (j[key] ?? v[key]) + (v[key] - (j[key] ?? v[key])) * k2; }
+}
+function drawFace() {
+  const mood = me.mood, talking = me.wordsT > 0 && me.said < me.times * BEAT, blinking = me.blink < 0;
+  const gape = talking ? Math.sin(((me.said % BEAT) / BEAT) * Math.PI) : 0;
+  const skin = rig.skin || "#fff", ink = "#0b0b0b", u = rig.tall / 700;
+  g.lineCap = "round";
+  for (const e of rig.eyes) {
+    const shut = blinking || mood === "happy", heavy = mood === "sleepy";
+    if (shut || heavy) {
+      g.save(); g.beginPath(); g.ellipse(e.x, e.y, e.rx * 1.12, e.ry * 1.15, 0, 0, 7); g.clip();
+      g.fillStyle = skin; g.fillRect(e.x - e.rx * 1.2, e.y - e.ry * 1.2, e.rx * 2.4, shut ? e.ry * 2.4 : e.ry * 1.2); g.restore();
+      g.strokeStyle = ink; g.lineWidth = 7 * u; g.beginPath();
+      if (shut) mood === "happy" ? g.arc(e.x, e.y + e.ry * 0.35, e.rx * 0.75, Math.PI * 1.15, Math.PI * 1.85) : g.arc(e.x, e.y - e.ry * 0.5, e.rx * 0.85, Math.PI * 0.2, Math.PI * 0.8);
+      else { g.moveTo(e.x - e.rx, e.y); g.lineTo(e.x + e.rx, e.y); }
+      g.stroke();
+    } else if (mood === "surprised") { g.strokeStyle = ink; g.lineWidth = 5 * u; g.beginPath(); g.moveTo(e.x - e.rx * 0.8, e.y - e.ry * 1.75); g.quadraticCurveTo(e.x, e.y - e.ry * 2.2, e.x + e.rx * 0.8, e.y - e.ry * 1.75); g.stroke(); }
+  }
+  const m = rig.mouth; if (!m || !(talking || mood === "happy" || mood === "surprised")) return;
+  g.fillStyle = skin; g.beginPath(); g.ellipse(m.x, m.y, m.rx * 1.15, m.ry * 1.25, 0, 0, 7); g.fill();
+  const open = talking ? Math.max(0.08, gape) : mood === "surprised" ? 0.9 : 0.55;
+  g.fillStyle = "#6d2236"; g.strokeStyle = ink; g.lineWidth = 5 * u; g.beginPath();
+  if (mood === "happy") g.ellipse(m.x, m.y - m.ry * 0.3, m.rx * 0.7, m.ry * (0.35 + open * 0.7), 0, 0, Math.PI);
+  else g.ellipse(m.x, m.y, m.rx * (mood === "surprised" ? 0.38 : 0.5), Math.max(2, m.ry * open), 0, 0, 7);
+  g.closePath(); g.fill(); g.stroke();
+}
+function drawMe() {
+  if (!rig) return;
+  const depth = 0.5 + 0.5 * (me.y / H), k = ((H * 0.62) / rig.tall) * depth * me.size, all = me.joints.all || { r: 0, x: 0, y: 0, sy: 1 };
+  g.fillStyle = "#0003"; g.beginPath(); g.ellipse(me.x, me.y + 4, rig.tall * k * 0.22 * Math.max(0.5, 1 + all.y / 600), 12 * depth, 0, 0, 7); g.fill();
+  g.save(); g.translate(me.x, me.y); g.scale(k * (rig.view === "side" ? me.face : 1), k); g.translate(0, all.y); g.rotate(all.r * deg * 0.6); g.scale(2 - all.sy, all.sy); g.translate(-rig.mid, -rig.foot);
+  const body = me.joints.body;
+  for (const p of rig.parts) {
+    const j = me.joints[p.name] || { r: 0, x: 0, y: 0, sy: 1 };
+    g.save();
+    if (body && p.name !== "body" && !/Leg|back|front|skirt|tail/.test(p.name)) { const b = rig.parts.find((q) => q.name === "body"); if (b) { g.translate(b.jx, b.jy); g.rotate(body.r * deg); g.translate(-b.jx, -b.jy); } }
+    const leg = rig.view === "side" && /^(back|front)/.test(p.name) && Math.abs(j.r) <= 52;
+    // a tail standing up from its root bends: the root stays exactly where the body's lines meet it, the tip travels
+    const rise = p.jy - p.y, bend = p.name === "tail" && rise > p.img.height * 0.6;
+    if (bend) {
+      /* nothing to turn: the tail is bent as it's drawn, below */
+    } else if (leg) {
+      /* drawn in two below: what is above the hip stays exactly put */
+    } else { g.translate(p.jx + j.x, p.jy + j.y); g.rotate(j.r * deg); g.scale(1, j.sy); g.translate(-p.jx, -p.jy); }
+    const resting = p.still && me.walking < 0.12 && Math.abs(j.r) < 4;
+    if (bend) bendUp(p, j.r * deg, rise); else if (leg && !(p.still && me.walking < 0.12 && Math.abs(j.r) < 4)) legDown(p, j); else if (p.name === "skirt" || p.motion === "sway") cloth(p, j); else if (resting) g.drawImage(p.still.img, p.still.x, p.still.y); else g.drawImage(p.img, p.x, p.y);
+    if (p.name === "head") drawFace();
+    g.restore();
+  }
+  g.restore();
+  if (me.wordsT > 0) {
+    g.font = "30px system-ui, 'Segoe UI Symbol'"; const wide = Math.min(560, g.measureText(me.words).width + 44), top = Math.max(40, me.y - rig.tall * k - 36), x = Math.max(wide / 2 + 8, Math.min(W - wide / 2 - 8, me.x));
+    g.fillStyle = "#fff"; g.strokeStyle = "#111"; g.lineWidth = 4; g.beginPath(); g.roundRect(x - wide / 2, top - 30, wide, 60, 28); g.fill(); g.stroke(); g.fillStyle = "#111"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(me.words, x, top, wide - 26);
+  }
+}
+
+/* ---------- backgrounds (the starter kit) ---------- */
+let own = null;
+function backdrop(name) {
+  const rect = (c, x, y, w, h, r = 0) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
+  const disc = (c, x, y, r) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  const sky = (a, b, to) => { const s = g.createLinearGradient(0, 0, 0, to); s.addColorStop(0, a); s.addColorStop(1, b); g.fillStyle = s; g.fillRect(0, 0, W, H); };
+  if (name === "own" && own) { const k = Math.max(W / own.width, H / own.height); return g.drawImage(own, (W - own.width * k) / 2, (H - own.height * k) / 2, own.width * k, own.height * k); }
+  if (name === "room") {
+    sky("#f6d9e6", "#efc6da", 470); for (let x = 30; x < W; x += 90) rect("#ffffff55", x, 0, 26, 470);
+    rect("#b98a62", 0, 470, W, 250); for (let y = 500; y < H; y += 48) rect("#a2764f", 0, y, W, 4);
+    rect("#fff", 820, 70, 330, 240, 12); rect("#9fdcff", 835, 85, 300, 210, 6); disc("#fff3a8", 1070, 135, 30); rect("#fff", 981, 85, 8, 210); rect("#d86f9b", 790, 55, 70, 280, 20); rect("#d86f9b", 1110, 55, 70, 280, 20);
+    rect("#6b4a86", 40, 390, 360, 140, 22); rect("#fff", 60, 360, 120, 70, 24); rect("#8f68b3", 170, 385, 230, 90, 20);
+    rect("#8a5a3c", 520, 150, 220, 16, 6); for (const [i, c] of ["#e4605e", "#5aa9e6", "#7fc97f", "#f2c14e", "#a77bd6"].entries()) rect(c, 535 + i * 38, 90 + (i % 2) * 12, 28, 60 - (i % 2) * 12, 4);
+    g.fillStyle = "#f29ec155"; g.beginPath(); g.ellipse(640, 620, 330, 66, 0, 0, 7); g.fill();
+  } else if (name === "night") {
+    sky("#0c0a24", "#3a2c6b", 480); for (let i = 0; i < 70; i++) disc("#fff9", (i * 197) % W, (i * 83) % 300, 1 + (i % 3) * 0.6); disc("#fdf3c0", 1080, 120, 52); disc("#0c0a24", 1105, 105, 46);
+    for (let i = 0; i < 9; i++) { const x = i * 150 - 20, h = 190 + ((i * 71) % 150); rect(i % 2 ? "#1b1640" : "#231d4e", x, 480 - h, 128, h); for (let y = 480 - h + 18; y < 460; y += 38) for (let c = 0; c < 3; c++) if ((i + c + y) % 3) rect("#ffd97a", x + 16 + c * 36, y, 18, 20, 3); }
+    rect("#2b2748", 0, 480, W, 240); rect("#4a456e", 0, 480, W, 22); for (let x = 20; x < W; x += 170) rect("#d9d4f088", x, 610, 90, 10, 4);
+  } else {
+    sky("#8fd0ff", "#dff3ff", 460); disc("#ffe36b", 140, 110, 56);
+    for (const [x, y] of [[420, 110], [860, 170], [1120, 80]]) for (const [dx, dy, r] of [[0, 0, 40], [44, -14, 48], [90, 4, 36], [45, 14, 40]]) disc("#fff", x + dx, y + dy, r);
+    g.fillStyle = "#9ed67f"; g.beginPath(); g.moveTo(0, 470); g.quadraticCurveTo(300, 330, 640, 450); g.quadraticCurveTo(980, 340, W, 440); g.lineTo(W, H); g.lineTo(0, H); g.fill();
+    rect("#7cc35f", 0, 470, W, 250); g.fillStyle = "#e8d3a2"; g.beginPath(); g.moveTo(560, 470); g.lineTo(720, 470); g.lineTo(1000, H); g.lineTo(300, H); g.fill();
+    for (const [x, y, k] of [[200, 480, 1], [1100, 500, 1.2], [930, 465, 0.7]]) { rect("#8a5a3c", x - 14 * k, y - 120 * k, 28 * k, 124 * k, 8); for (const [dx, dy, r] of [[0, -170, 74], [-55, -128, 50], [55, -130, 54]]) disc("#4f9e55", x + dx * k, y + dy * k, r * k); }
+    for (let i = 0; i < 40; i++) disc(["#fff", "#ffd1e8", "#ffe36b"][i % 3], (i * 157) % W, 500 + ((i * 61) % 200), 5);
+  }
+}
+
+/* ---------- touch: the path ---------- */
+let drawing = false, drawn = [];
+const at = (e) => { const r = view.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * W, y: Math.max(H * 0.5, Math.min(H * 0.97, ((e.clientY - r.top) / r.height) * H)), rawY: ((e.clientY - r.top) / r.height) * H }; };
+const touches = new Map(); let pinch = null;
+const size_ = (a) => ((H * 0.62) / a.rig.tall) * (0.5 + 0.5 * (a.y / H)) * a.size;
+const under = (x, y) => [...actors].sort((a, b) => b.y - a.y).find((a) => { const k = size_(a), tall = a.rig.tall * k; return Math.abs(x - a.x) < tall * 0.24 && y < a.y + 10 && y > a.y - tall; });
+view.onpointerdown = (e) => {
+  if (rigging) return tap(e);
+  view.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = { far: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, size: me.size }; drawing = false; me.path = []; return; }
+  const p = at(e), hit = under(p.x, p.rawY);
+  if (hit && hit !== me) { choose(hit); hint(hit.rig.name + " is chosen."); return; }
+  drawing = true; drawn = [p]; if (!directing) { if (me.rig?.poseOf) pose_(me.rig.poseOf).then(() => (me.path = [...drawn])); else me.path = [p]; }
+};
+view.onpointermove = (e) => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch && touches.size === 2) { const [a, b] = [...touches.values()]; me.size = Math.max(0.3, Math.min(2.5, pinch.size * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.far)); $("#size").value = me.size; return; }
+  if (!drawing) return; const p = at(e), last = drawn[drawn.length - 1];
+  if (Math.hypot(p.x - last.x, p.y - last.y) < 8) return;
+  drawn.push(p); if (!directing) me.path.push(p);
+};
+view.onpointerup = view.onpointercancel = (e) => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; if (!drawing) return; drawing = false; if (directing && drawn.length) hint("Path drawn. Press “+ Walk that path” to add it."); };
+
+/* ---------- directing ---------- */
+let directing = false, moments = store.get("moments", []), running = -1, waited = 0;
+const NAMES = { wave: "Wave", jump: "Jump", dance: "Dance", bow: "Bow", shake: "Shake head" };
+const LONG = { wave: 2.2, jump: 0.9, dance: 4, bow: 1.8, shake: 1.4 };
+function list() {
+  const box = $("#moments"); box.textContent = "";
+  moments.forEach((m, i) => {
+    const d = document.createElement("div"); d.className = "moment" + (running >= 0 && live.has(i) ? " on" : "");
+    const s = document.createElement("span"), who = m.type === "meet" ? null : onStage(m); s.textContent = (turns && m.together ? "∥ " : i + 1 + ". ") + (who && actors.length > 1 ? who.rig.name + ": " : "") + (m.type === "meet" ? "Everyone meets up here" : m.type === "walk" ? "Walk (" + m.walk + ")" : m.type === "say" ? "“" + m.text + "”" : m.type === "act" ? NAMES[m.act] : "Wait " + m.s + "s"); d.append(s);
+    const b = (t, fn) => { const x = document.createElement("button"); x.textContent = t; x.onclick = fn; d.append(x); };
+    if (turns) { b("∥", () => { m.together = !m.together; changedScene(); }); d.lastChild.title = "At the same time as the one above"; d.lastChild.className = m.together ? "on" : ""; }
+    b("↑", () => { if (i) { [moments[i - 1], moments[i]] = [moments[i], moments[i - 1]]; changedScene(); } }); b("✕", () => { moments.splice(i, 1); changedScene(); });
+    box.append(d);
+  });
+}
+const changedScene = () => { running = -1; store.set("moments", moments); list(); };
+$("#addwalk").onclick = () => { if (drawn.length < 2) return hint("Draw a path on the stage first."); moments.push({ type: "walk", who: me.id, name: me.rig.name, walk: walkName, tune: { ...walk }, path: drawn.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })) }); drawn = []; changedScene(); };
+function addSay() {
+  const t = $("#dline").value.trim(); if (!t) return hint("Type the line in the box above first.");
+  moments.push({ type: "say", text: t.slice(0, 90), mood: me.mood, times: +$("#dtimes").value || 0, who: me.id, name: me.rig.name }); $("#dline").value = ""; $("#dtimes").value = ""; document.activeElement?.blur(); changedScene();
+}
+$("#addsay").onclick = addSay;
+$("#dline").addEventListener("keydown", (e) => { if (e.key === "Enter") addSay(); });
+$("#addact").onchange = (e) => { if (e.target.value) moments.push({ type: "act", act: e.target.value, mood: me.mood, who: me.id, name: me.rig.name }); e.target.value = ""; changedScene(); };
+$("#addwait").onclick = () => { moments.push({ type: "wait", s: 1, who: me.id, name: me.rig.name }); changedScene(); };
+$("#addmeet").onclick = () => { moments.push({ type: "meet" }); changedScene(); };
+const how = (t) => { turns = t; store.set("turns", t); $("#taketurns").classList.toggle("on", t); $("#atonce").classList.toggle("on", !t); changedScene(); };
+$("#atonce").onclick = () => how(false); $("#taketurns").onclick = () => how(true);
+$("#clear").onclick = async () => { if (await askYes("Clear every moment?", "The scene starts empty again.", "Clear it")) { moments = []; changedScene(); } };
+// "All at once" (usual): every character follows their own moments in order, side by side, and a "meet up" holds them
+// until everyone has got there. "Take turns": one moment after another, with ∥ for the ones that happen together.
+let upto = -1, tracks = [], turns = store.get("turns", false), live = new Set();
+const onStage = (m) => actors.find((a) => a.id === m.who) || actors.find((a) => a.rig.name === m.name) || me;
+function start(m) {
+  as(onStage(m), () => {
+    if (m.mood !== undefined) me.mood = m.mood;
+    if (m.type === "walk") { walk = { ...m.tune }; walkName = m.walk; me.x = m.path[0].x; me.y = m.path[0].y; me.path = m.path.map((p) => ({ ...p })); }
+    if (m.type === "say") speak(m.text, undefined, m.times); if (m.type === "act") act(m.act);
+  });
+}
+const done = (m, waited) => { const a = onStage(m); return m.type === "walk" ? !a.path.length : m.type === "say" ? a.wordsT <= 0 : m.type === "act" ? waited > LONG[m.act] : m.type === "wait" ? waited > m.s : true; };
+function begin(i) {
+  running = i; live = new Set(); tracks = [];
+  if (!moments[i]) { running = -1; list(); return; }
+  if (turns) {
+    upto = i; while (moments[upto + 1]?.together) upto++;
+    waited = 0; for (let n = i; n <= upto; n++) { live.add(n); start(moments[n]); }
+  } else {
+    const by = new Map();
+    moments.forEach((m, n) => { if (m.type === "meet") return; const a = onStage(m); if (!by.has(a)) by.set(a, []); by.get(a).push(n); });
+    // a meet-up stands in everybody's line
+    moments.forEach((m, n) => { if (m.type === "meet") for (const q of by.values()) q.push(n); });
+    tracks = [...by.values()].map((q) => ({ q: q.sort((x, y) => x - y), at: -1, t: 0 }));
+    for (const t of tracks) step(t);
+  }
+  list();
+}
+function step(t) { t.at++; t.t = 0; const n = t.q[t.at]; if (n !== undefined && moments[n].type !== "meet") { live.add(n); start(moments[n]); } }
+function direct(dt) {
+  if (running < 0) return;
+  if (turns) { waited += dt; if (moments.slice(running, upto + 1).every((m) => done(m, waited))) begin(upto + 1); return; }
+  let moved = false;
+  for (const t of tracks) {
+    const n = t.q[t.at]; if (n === undefined) continue; t.t += dt;
+    const ready = moments[n].type === "meet" ? tracks.every((o) => o.q[o.at] === n || o.q[o.at] === undefined || o.q[o.at] > n) : done(moments[n], t.t);
+    if (!ready) continue;
+    if (moments[n].type === "meet") { for (const o of tracks) if (o.q[o.at] === n) step(o); } else { live.delete(n); step(t); }
+    moved = true;
+  }
+  if (tracks.every((t) => t.q[t.at] === undefined)) { running = -1; live.clear(); moved = true; }
+  if (moved) list();
+}
+$("#playall").onclick = async () => {
+  if (!moments.length) return hint("Add a moment first.");
+  for (const m of moments) if (m.name && !actors.some((a) => a.id === m.who || a.rig.name === m.name) && everyone().some((c) => c.name === m.name)) { const a = performer(W / 2); a.rig = await rigOf(m.name); a.walk = { ...WALKS.Stroll }; actors.push(a); }
+  begin(0);
+};
+$("#direct").onclick = (e) => { directing = !directing; e.target.classList.toggle("on", directing); $("#director").hidden = !directing; $("#perform").hidden = directing; running = -1; me.path = []; drawn = []; list(); hint(directing ? "Director: draw paths and add moments, then play the scene." : "Draw on the stage and they follow your finger."); };
+
+/* ---------- controls ---------- */
+const mode = (s) => { stepped = s; $("#stepped").classList.toggle("on", s); $("#fluid").classList.toggle("on", !s); $("#smoothL").style.opacity = s ? 0.35 : 1; $("#smooth").disabled = s; };
+$("#fluid").onclick = () => mode(false); $("#stepped").onclick = () => mode(true);
+const fps = () => Math.max(1, Math.min(60, Math.round(+$("#fps").value) || 12));
+for (const b of document.querySelectorAll("[data-act]")) b.onclick = () => act(b.dataset.act);
+for (const b of document.querySelectorAll("[data-face]")) b.onclick = () => { me.mood = b.dataset.face; document.querySelectorAll("[data-face]").forEach((x) => x.classList.toggle("on", x === b)); };
+$("#say").onclick = () => speak($("#line").value.trim() || "Hello!", undefined, +$("#times").value);
+$("#scene").onchange = (e) => { if (e.target.value === "own") $("#bgfile").click(); };
+$("#bgfile").onchange = async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) { own = await load(URL.createObjectURL(f)); $("#scene").value = "own"; } };
+let recorder = null;
+$("#rec").onclick = () => {
+  if (recorder) return recorder.stop();
+  if (!window.MediaRecorder || !view.captureStream) return hint("This browser can't record.");
+  const parts = [];
+  recorder = StudioVideo.recorder(view.captureStream(stepped ? fps() : 60));
+  recorder.ondataavailable = (e) => e.data.size && parts.push(e.data);
+  recorder.onstop = async () => { const blob = new Blob(parts, { type: recorder.mimeType }), name = "Animation " + StudioVideo.stamp(); recorder = null; $("#rec").textContent = "● Record"; $("#rec").classList.remove("on"); hint("Saving to the desktop…", true); const r = await StudioVideo.keep(blob, name); hint(""); StudioVideo.tell(r, name); };
+  recorder.start(); $("#rec").textContent = "■ Stop and save"; $("#rec").classList.add("on");
+};
+
+// recording choices beside the button; and a closer look at the stage
+$("#rec").before(StudioVideo.chooser());
+Zoom($("#stage"), $("#view"));
+
+/* ---------- giving a new drawing its joints ---------- */
+let rigging = null;
+function ask() {
+  const r = rigging, step = r.steps[r.i];
+  hint(step[0] === "eye" ? "Tap the middle of an eye, then its edge to the side. (" + (r.def.eyes.length + 1) + " of up to 2, or Enter to move on)" : step[0] === "mouth" ? "Tap the middle of the mouth, then its edge to the side." : r.points.done ? "Now tap the joint where " + step[1] + " turns." : "Tap round " + step[1] + ". Tap your first dot again to close it. (Enter skips a part it doesn't have)", true);
+}
+function nextStep() { const r = rigging; r.i++; r.points = []; if (r.i >= r.steps.length) return finishRig(); ask(); }
+async function finishRig() {
+  const def = rigging.def; rigging = null; $("#rigbar").hidden = true; hint("");
+  if (!Object.keys(def.parts).length) return hint("No parts were drawn, so nothing was added.");
+  await Chars.put(def); await myChars(); await cast(def.name); hint(def.name + " has joints now!");
+}
+function tap(e) {
+  const r = rigging, box = view.getBoundingClientRect(), x = ((e.clientX - box.left) / box.width) * W, y = ((e.clientY - box.top) / box.height) * H;
+  const u = (x - r.ox) / (r.art.width * r.k), v = (y - r.oy) / (r.art.height * r.k), step = r.steps[r.i], p = r.points;
+  if (step[0] === "eye" || step[0] === "mouth") {
+    p.push([u, v]); if (p.length < 2) return;
+    const rx = Math.abs(p[1][0] - p[0][0]) || 0.02, f = [p[0][0], p[0][1], rx, rx * (step[0] === "eye" ? 0.75 : 0.55) * (r.art.width / r.art.height)];
+    if (step[0] === "eye") { r.def.eyes.push(f); r.points = []; if (r.def.eyes.length >= 2) return nextStep(); return ask(); }
+    // the face's own colour, sampled just above the mouth
+    const d = r.art.getContext("2d").getImageData((f[0] * r.art.width) | 0, Math.max(0, ((f[1] - f[3] * 2) * r.art.height) | 0), 1, 1).data;
+    if (d[3] > 200) r.def.skin = "rgb(" + d[0] + "," + d[1] + "," + d[2] + ")";
+    r.def.mouth = f; return nextStep();
+  }
+  if (p.done) { r.def.parts[step[0]] = { points: p.slice(), joint: [u, v] }; return nextStep(); }
+  if (p.length > 2 && Math.hypot((u - p[0][0]) * r.art.width * r.k, (v - p[0][1]) * r.art.height * r.k) < 18) { p.done = true; return ask(); }
+  p.push([u, v]);
+}
+const rigUndo = () => { rigging.points.pop(); rigging.points.done = false; ask(); }, rigStop = () => { rigging = null; $("#rigbar").hidden = true; hint("Put away."); };
+$("#rigundo").onclick = () => rigging && rigUndo(); $("#rignext").onclick = () => rigging && nextStep(); $("#rigstop").onclick = () => rigging && rigStop();
+$("#panel").onclick = () => ($("#side").hidden = !$("#side").hidden);
+addEventListener("keydown", (e) => { if (!rigging) return; if (e.key === "Enter") nextStep(); if (e.key === "Escape") rigStop(); if (e.key === "Backspace") rigUndo(); });
+$("#rig").onclick = () => $("#file").click();
+$("#file").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const name = (await askWords("Their name", f.name.replace(/\.[^.]+$/, ""))).slice(0, 24); if (!name) return;
+  await rigPicture(URL.createObjectURL(f), name);
+};
+async function rigPicture(url, name) {
+  const view_ = (await askYes("How is it standing?", "Facing you, like a person; or sideways, like a cat walking.", "Facing you", "Sideways")) ? "front" : "side";
+  const art = paperOff(await load(url)), k = Math.min((W * 0.9) / art.width, (H * 0.94) / art.height);
+  rigging = { art, k, ox: (W - art.width * k) / 2, oy: (H - art.height * k) / 2, def: { name, view: view_, src: art.toDataURL(), parts: {}, eyes: [], skin: "#fff" }, steps: [...PARTS[view_], ["eye"], ["mouth"]], i: 0, points: [] };
+  $("#rigbar").hidden = false; ask();
+};
+function drawRig() {
+  const r = rigging; g.fillStyle = "#cfc8e6"; g.fillRect(0, 0, W, H); g.fillStyle = "#fff"; g.fillRect(r.ox, r.oy, r.art.width * r.k, r.art.height * r.k); g.drawImage(r.art, r.ox, r.oy, r.art.width * r.k, r.art.height * r.k);
+  const P = ([u, v]) => [r.ox + u * r.art.width * r.k, r.oy + v * r.art.height * r.k];
+  const line = (pts, colour, close) => { if (!pts.length) return; g.strokeStyle = colour; g.lineWidth = 3; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...P(p)) : g.moveTo(...P(p)))); if (close) g.closePath(); g.stroke(); for (const p of pts) { g.fillStyle = colour; g.beginPath(); g.arc(...P(p), 5, 0, 7); g.fill(); } };
+  for (const p of Object.values(r.def.parts)) { line(p.points, "#8a4fd855", true); line([p.joint], "#e0405f"); }
+  line(r.points, "#8a4fd8", r.points.done);
+}
+
+/* ---------- the picture maker (the desktop asks Draw Things or whichever engine is set up) ---------- */
+const maker = () => { try { return window.top.seasidePictures || window.parent.seasidePictures || window.parent.parent.seasidePictures; } catch { return null; } };
+const IDEAS = { bg: ["a cozy bedroom at night", "a sunny school yard", "a magic forest with glowing mushrooms", "a city rooftop at sunset"], char: ["sitting down", "seen from the side, walking", "back view", "wearing a winter coat", "very happy, arms up"] };
+// Looks to choose from: each is only words added to the request, and every word of the request can be changed.
+// [name, for a background, for a character]; an empty one adds nothing
+const LOOKS = {
+  usual: ["Cartoon / their own style", "cartoon background, flat colours, clean outlines", "the same simple hand-drawn style, thick black outlines, flat colours"],
+  painted: ["Painted", "detailed painted illustration, soft light, rich colours", "a detailed painted illustration, soft shading"],
+  water: ["Watercolour", "soft watercolour painting, paper texture", "soft watercolour"],
+  real: ["Realistic", "photorealistic, natural light, fine detail", "a photorealistic style, natural light, fine detail"],
+  anime: ["Anime", "anime background art, cel shading, vivid sky", "an anime style with cel shading"],
+  pixel: ["Pixel art", "pixel art, 16-bit, crisp pixels", "16-bit pixel art"],
+  clay: ["Clay / 3D", "claymation set, soft 3D render", "a soft 3D clay figure"],
+  sketch: ["Pencil sketch", "pencil sketch, hatching, black and white", "a pencil sketch with hatching"],
+  none: ["Nothing added", "", ""],
+};
+// an editing model is told what to change; the others are described the result
+const editing = (m) => /kontext|qwen.*edit|flux.?2.*klein/i.test(m);
+// an animal drawn side-on should move and rest like that animal, not like a person
+const animal = () => (me.rig?.view === "side" ? " It is an animal on four legs: pose it the natural way that animal does (a sitting cat rests on its haunches with its front legs straight down and its tail beside it)." : "");
+function askFor(k, words, model) {
+  const key = $("#mlook").value, style = key === "own" ? $("#mown").value.trim() : LOOKS[key]?.[k === "bg" ? 1 : 2] ?? "";
+  if (k === "bg") return [words, style, "no people, no text"].filter(Boolean).join(", ");
+  const back = "plain white background, full body";
+  if (editing(model)) return "Draw this same character again, now " + words + "." + animal() + " Change the whole pose and body shape: replace the old drawing, do not draw on top of it. Exactly one character with one head. Keep the same face" + (style ? ", drawn in " + style : "") + ", and a " + back + ".";
+  return [words + animal(), "same character", style, back].filter(Boolean).join(", ");
+}
+// the request as it will be sent, shown and open to change; once changed by hand it stays until reset
+let typed = false;
+function compose() { if (!typed) { const w = $("#mprompt").value.trim(); $("#mfull").value = w ? askFor(mkind, w, chosenModel()) : ""; } $("#mreset").hidden = !typed; }
+const chosenModel = () => $("#mmodel").value || $("#mmodel").dataset.current || "";
+let mkind = "bg", makingAt = 0;
+function kind(k) {
+  mkind = k; $("#mbg").classList.toggle("on", k === "bg"); $("#mchar").classList.toggle("on", k === "char"); $("#mhow").hidden = k !== "char";
+  $("#mlabel").textContent = k === "bg" ? "What place should it be?" : "What should be different about " + (me.rig?.name || "them") + "?";
+  pickModel(); about(); pickLook(); typed = false; compose();
+  const box = $("#mideas"); box.textContent = ""; for (const t of IDEAS[k]) { const b = document.createElement("button"); b.textContent = t; b.onclick = () => { $("#mprompt").value = t; compose(); }; box.append(b); }
+}
+// which model to use: whatever Draw Things has, remembered on this device
+async function models() {
+  const m = maker(); if (!m?.models) return;
+  try {
+    const list = await m.models(), sel = $("#mmodel");
+    sel.textContent = ""; const first = document.createElement("option"); first.value = ""; first.textContent = "The one set up already"; sel.append(first);
+    for (const x of list) { const o = document.createElement("option"); o.value = x.id; o.textContent = x.label + (x.current ? " (selected in Draw Things)" : ""); sel.append(o); }
+    sel.dataset.current = list.find((x) => x.current)?.id || ""; pickModel(); about(); compose();
+  } catch (e) { $("#mnote").textContent = e.message || String(e); }
+}
+const about = () => { const m = chosenModel(), e = editing(m); $("#mnote").textContent = /kontext|edit/i.test(m) ? "This one is made for changing a picture: use it with “Change this character”. It can take a few minutes." : ""; $("#mhow").hidden = mkind !== "char" || e; };
+function pickModel() {
+  const sel = $("#mmodel"), ids = [...sel.options].map((o) => o.value), kept = store.get("model." + mkind, null);
+  sel.value = kept !== null && ids.includes(kept) ? kept : mkind === "char" ? ids.find((i) => /kontext/i.test(i)) || "" : "";
+}
+$("#mmodel").onchange = (e) => { store.set("model." + mkind, e.target.value); about(); compose(); };
+for (const [k, v] of [...Object.entries(LOOKS).map(([k, v]) => [k, v[0]]), ["own", "My own words…"]]) { const o = document.createElement("option"); o.value = k; o.textContent = v; $("#mlook").append(o); }
+function pickLook() { $("#mlook").value = store.get("look." + mkind, "usual"); if (!$("#mlook").value) $("#mlook").value = "usual"; $("#mown").value = store.get("own." + mkind, ""); $("#mown").hidden = $("#mlook").value !== "own"; }
+$("#mlook").onchange = (e) => { store.set("look." + mkind, e.target.value); $("#mown").hidden = e.target.value !== "own"; typed = false; compose(); };
+$("#mown").oninput = (e) => { store.set("own." + mkind, e.target.value); typed = false; compose(); };
+$("#mprompt").oninput = compose;
+$("#mfull").oninput = () => { typed = true; $("#mreset").hidden = false; };
+$("#mreset").onclick = () => { typed = false; compose(); };
+$("#magic").onclick = () => { models(); kind(mkind); if (!maker()) $("#mstate").textContent = "Open the studio inside SEASIDE to use the picture maker."; $("#maker").showModal(); };
+$("#mbg").onclick = () => kind("bg"); $("#mchar").onclick = () => kind("char"); $("#mclose").onclick = () => $("#maker").close();
+// the character's own drawing on white, square, for the engine to work from
+async function sheet(def) {
+  const art = await load(def.src), c = make(768, 768), x = c.getContext("2d"), k = Math.min(744 / art.width, 744 / art.height);
+  x.fillStyle = "#fff"; x.fillRect(0, 0, 768, 768); x.drawImage(art, (768 - art.width * k) / 2, (768 - art.height * k) / 2, art.width * k, art.height * k); return c.toDataURL("image/png");
+}
+function waitingShow(on) {
+  clearInterval(makingAt); $("#mfun").textContent = ""; if (!on) return;
+  const from = Date.now(), friends_ = ["(◕‿◕)✎", "(◔‿◔) 🖌", "ᕕ( ᐛ )ᕗ 🎨", "(ง •̀_•́)ง ✨", "( ˘▽˘)っ♨", "ʕ•ᴥ•ʔ ∑ ∞"]; let i = 0;
+  makingAt = setInterval(() => { const s = Math.round((Date.now() - from) / 1000); $("#mfun").textContent = friends_[(i++ >> 2) % friends_.length] + "  " + "▮".repeat(Math.min(12, 1 + Math.floor(s / 4))) + "▯".repeat(Math.max(0, 11 - Math.floor(s / 4))) + "  " + s + " s"; }, 500);
+}
+$("#mgo").onclick = async () => {
+  const m = maker(), words = $("#mprompt").value.trim(); if (!m) return ($("#mstate").textContent = "Open the studio inside SEASIDE to use the picture maker."); compose(); const full = $("#mfull").value.trim(); if (!full) return ($("#mstate").textContent = "Say what you'd like first.");
+  const k = mkind, who = me.rig?.name, ask = { model: $("#mmodel").value || undefined, prompt: full, width: k === "bg" ? 1024 : 768, height: k === "bg" ? 576 : 768 };
+  $("#mgo").disabled = true; waitingShow(true);
+  try {
+    if (k === "char") { ask.from = await sheet(everyone().find((c) => c.name === who)); ask.strength = +$("#mstrength").value; }
+    const r = await m.make(ask, (t) => ($("#mstate").textContent = t));
+    $("#mstate").textContent = (r.saved ? "Saved in your files: " + r.saved : "Made.") + (r.note ? " " + r.note : "");
+    const card = document.createElement("div"); card.className = "got"; const img = new Image(); img.src = r.picture; const row = document.createElement("div"); row.className = "row"; card.append(img, row);
+    const b = (t, fn) => { const x = document.createElement("button"); x.textContent = t; x.onclick = fn; row.append(x); };
+    if (k === "bg") b("Use as the background", async () => { own = await load(r.picture); $("#scene").value = "own"; $("#maker").close(); });
+    else b("Give it joints (new character)", async () => { $("#maker").close(); await rigPicture(r.picture, (who + " " + (words || "new")).slice(0, 24)); });
+    $("#mgot").prepend(card);
+  } catch (e) { $("#mstate").textContent = e.message || String(e); }
+  waitingShow(false); $("#mgo").disabled = false;
+};
+
+/* ---------- running it ---------- */
+const built = new Map();
+let friends = [], ownChars = [];
+const everyone = () => [...(window.CAST || []).filter((c) => !ownChars.some((m) => m.name === c.name)), ...ownChars, ...friends];
+async function myChars() {
+  // characters kept the old way move into the database
+  const old = store.get("cast", []); if (old.length) { try { for (const c of old) await Chars.put(c); localStorage.removeItem("anim.cast"); } catch { /* they stay where they are */ } }
+  ownChars = await Chars.all();
+}
+Chars.onChange(async (name) => { await myChars(); built.delete(name); names(); });
+// the friends living in Symbol Land's playroom can come on stage too (whole, hopping)
+async function symbolFriends() {
+  try {
+    const db = await new Promise((ok, no) => { const r = indexedDB.open("letter-studio", 1); r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onsuccess = () => ok(r.result); r.onerror = no; });
+    const folk = await new Promise((ok) => { const r = db.transaction("k").objectStore("k").get("folk"); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); });
+    friends = folk.map((f) => ({ name: f.name + " (Symbol Land)", view: "free", src: f.src, keep: true, parts: { body: { points: [[0, 0], [1, 0], [1, 1], [0, 1]], joint: [0.5, 1] } } }));
+  } catch { friends = []; }
+}
+function names() {
+  const sel = $("#who"), was = sel.value; sel.textContent = "";
+  for (const c of everyone()) { const o = document.createElement("option"); o.value = o.textContent = c.name; sel.append(o); }
+  sel.value = was;
+}
+async function rigOf(name) {
+  const def = everyone().find((c) => c.name === name) || everyone()[0]; if (!def) return null;
+  if (!built.has(def.name)) built.set(def.name, await build(def));
+  return built.get(def.name);
+}
+// the chosen performer becomes this character
+async function cast(pick) {
+  built.delete(pick); names();
+  const r = await rigOf(pick); if (!r) return hint("No characters yet: bring in a drawing and give it joints.", true);
+  me.rig = r; me.joints = {}; if (!actors.includes(me)) actors.push(me); choose(me);
+}
+$("#who").onchange = (e) => cast(e.target.value);
+$("#join").onclick = async () => {
+  if (actors.length >= 8) return hint("Eight on stage is plenty for now.");
+  const all = everyone(), next = all.find((c) => !actors.some((a) => a.rig.name === c.name)) || all[0]; if (!next) return;
+  const a = performer(W * (0.2 + 0.6 * Math.random())); a.rig = await rigOf(next.name); a.walk = { ...WALKS.Stroll }; actors.push(a); choose(a); hint(next.name + " is invited. Pick someone else from the list if you like.");
+};
+$("#leave").onclick = () => { if (actors.length < 2) return hint("Someone has to stay on stage."); hint(me.rig.name + " went home."); actors.splice(actors.indexOf(me), 1); const a = actors[actors.length - 1]; me = a; rig = a.rig; walk = a.walk; choose(a); list(); };
+$("#size").oninput = (e) => (me.size = +e.target.value);
+
+// ---------- bringing things in, and taking characters to another device ----------
+$("#import").onchange = (e) => { const v = e.target.value; e.target.value = ""; if (v === "drawing") $("#file").click(); if (v === "bg") $("#bgfile").click(); if (v === "char") $("#charfile").click(); if (v === "export") exportChar(); if (v === "friends") symbolFriends().then(() => { names(); hint(friends.length ? friends.length + " Symbol Land friends are in the list." : "Nobody is in the Symbol Land playroom on this device yet."); }); };
+function exportChar() {
+  const def = everyone().find((c) => c.name === me.rig?.name); if (!def) return;
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ seasideCharacter: 1, ...def })], { type: "application/json" })); a.download = def.name + ".character.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$("#charfile").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const def = JSON.parse(await f.text()); if (!def.seasideCharacter || !/^data:image\//.test(def.src) || !def.parts) throw 0;
+    await Chars.put(def); await myChars(); await cast(def.name); hint(def.name + " has arrived.");
+  } catch { hint("That isn't a character file."); }
+};
+let last = performance.now(), owed = 0;
+function loop(now) {
+  const real = Math.min(0.1, (now - last) / 1000); last = now;
+  if (rigging) drawRig();
+  else {
+    owed += real;
+    // frame by frame: time moves in whole frames, and nothing is drawn in between
+    const frame = 1 / fps();
+    if (!stepped || owed >= frame) {
+      const dt = (stepped ? Math.floor(owed / frame) * frame : owed) * +$("#speed").value; owed = stepped ? owed % frame : 0;
+      let left = dt; while (left > 0) { const d = Math.min(left, 1 / 60); for (const a of actors) as(a, () => advance(d)); direct(d); left -= d; }
+      for (const a of actors) as(a, () => settle(pose(), dt));
+      backdrop($("#scene").value);
+      const trail = directing && running < 0 ? drawn : me.path;
+      if (trail.length > 1 && !recorder && running < 0) { g.strokeStyle = "#bd72f3aa"; g.lineWidth = 5; g.setLineDash([3, 14]); g.lineCap = "round"; g.beginPath(); trail.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke(); g.setLineDash([]); }
+      for (const a of [...actors].sort((p, q) => p.y - q.y)) as(a, () => drawMe());
+      if (actors.length > 1 && !recorder && running < 0) { g.fillStyle = "#bd72f3"; g.beginPath(); g.moveTo(me.x - 12, me.y + 16); g.lineTo(me.x + 12, me.y + 16); g.lineTo(me.x, me.y + 4); g.fill(); }
+    }
+  }
+  requestAnimationFrame(loop);
+}
+walkUI(); $("#taketurns").classList.toggle("on", turns); $("#atonce").classList.toggle("on", !turns); list(); myChars().then(symbolFriends).then(() => cast()).then(() => rig && hint("Draw on the stage and they follow your finger.")); requestAnimationFrame(loop);
+</script>
+<script src="windows.js"></script>
+</body>
+</html>

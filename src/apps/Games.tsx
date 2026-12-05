@@ -1,29 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  ArrowLeft,
-  Code2,
-  Download,
-  FolderInput,
-  Heart,
-  LayoutGrid,
-  List,
-  Maximize,
-  MessageCircle,
-  MessagesSquare,
-  Send,
-  Minimize,
-  Play,
-  RefreshCw,
-  Sparkles,
-  Wand2,
-  Armchair,
-  Rows3,
-  Search,
-  Square,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Code2, Download, FolderInput, Heart, LayoutGrid, List, Maximize, MessageCircle, MessagesSquare, Send, Minimize, Play, RefreshCw, Sparkles, Wand2, Armchair, Rows3, Search, Square, Trash2, Upload, X, Type, Film, Home, Palette, Clapperboard, Puzzle } from "lucide-react";
+import { openLetters } from "../lib/letters.ts";
 import { desk, useDesk, type AppPrefs, type LibSection, type LibSort, type LibView } from "../lib/store.ts";
 import { gameScreen } from "../lib/bus.ts";
 import { gameTurn, sayToPlayers } from "../lib/agent.ts";
@@ -292,6 +269,28 @@ function Library() {
             </span>
           </button>
         ))}
+        <div className="divider" />
+        {/* making things: what's ready of the family's maker plan */}
+        <span className="small faint">Make</span>
+        <button className="btn small primary" onClick={() => openLetters("studio")} title="Paint characters in layers">
+          <Type size={14} /> Symbol Land Animation Studio
+        </button>
+        <button className="btn small" onClick={() => openLetters("flip")} title="Animate a character frame by frame">
+          <Film size={14} /> Flipbook
+        </button>
+        <button className="btn small" onClick={() => openLetters("room")} title="Where the characters eat, sleep, talk and play">
+          <Home size={14} /> Playroom
+        </button>
+        <button className="btn small" onClick={() => openLetters("parts")} title="Draw a character part by part, or take one apart and change it">
+          <Puzzle size={14} /> Parts
+        </button>
+        <button className="btn small" onClick={() => openLetters("anim")} title="Move drawn people and animals: walks, paths, scenes and video">
+          <Clapperboard size={14} /> Animate
+        </button>
+        <button className="btn small" onClick={() => desk().openApp("create")} title="Pictures: a gallery and a painter">
+          <Palette size={14} /> Create
+        </button>
+        <span className="small faint">Coming: big maps and logic blocks</span>
         <div className="divider" />
         <button className="btn small" onClick={() => fileRef.current?.click()}>
           <Upload size={14} /> Import .xdc or .zip

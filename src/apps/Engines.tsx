@@ -38,6 +38,8 @@ export function EnginesDialog({ type, onClose }: { type: "images" | "songs"; onC
       if (url) save([...desk().media[type], { id: newEngineId(), name: k.label, kind: k.kind, url, enabled: true } as Any]);
     });
 
+  // the address to give the Mac: this page's own, unless that only means "this computer"
+  const macCanReach = () => (/^(localhost|127\.|\[::1\])/.test(location.host) ? `http://<this computer's address>:${location.port}` : location.origin);
   const check = async (e: Any) => {
     setTest((t) => ({ ...t, [e.id]: "Checking…" }));
     try {
@@ -123,6 +125,12 @@ export function EnginesDialog({ type, onClose }: { type: "images" | "songs"; onC
                   {"steps" in e || e.kind === "comfyui" || e.kind === "a1111" ? (
                     <input className="input" type="number" min={1} max={150} style={{ width: 90 }} value={(e as ImageEngine).steps ?? 20} onChange={(ev) => edit(e.id, { steps: Number(ev.target.value) || 20 } as Partial<ImageEngine>)} aria-label="Steps" data-tip="Steps" />
                   ) : null}
+                </div>
+              ) : null}
+              {e.kind === "a1111" ? (
+                <div className="small faint">
+                  Draw Things can't list its models itself. Scan shows the one selected in it now; for the whole list, run this once on
+                  the Mac (and again after adding a model): <code className="mono">curl -sL {macCanReach()}/mac/dt-models | bash</code>
                 </div>
               ) : null}
               {e.kind === "comfyui" ? (

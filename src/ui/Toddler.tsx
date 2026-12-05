@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { APPS, desk, inToddler, useDesk } from "../lib/store.ts";
 import { matches } from "../lib/secure.ts";
+import { enterKidLook, leaveKidLook } from "../lib/kidLook.ts";
 import { stopAll } from "../lib/agent.ts";
 
 /** Turn toddler mode on: AI stops, the adult shelf locks, and only the toddler apps stay open. Needs a passcode to exist,
@@ -9,7 +10,9 @@ export function startToddler(): string {
   const s = desk();
   if (!s.adult) return "Set the adult passcode first (Settings → Adult shelf): it's what turns toddler mode off.";
   stopAll();
-  const wins = { ...s.wins };
+  // toddler mode's own look comes in, and this one is put by (not twice, if it's on already)
+  if (!s.toddler) s.set(enterKidLook(s as never) as never);
+  const wins = { ...desk().wins };
   for (const a of APPS) if (!inToddler(a.id) && wins[a.id].open) wins[a.id] = { ...wins[a.id], open: false };
   s.set({
     toddler: true,
@@ -44,7 +47,7 @@ export function ToddlerPill() {
       return;
     }
     if (ok) {
-      desk().set({ toddler: false });
+      desk().set({ ...(leaveKidLook(desk() as never) as object), toddler: false });
       close();
       desk().say("Toddler mode is off. The AI is back.");
     } else {

@@ -16,6 +16,8 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method === "POST" && new URL(e.request.url).pathname === "/share-target") return e.respondWith(sharedIn(e.request));
   // only page loads: everything else goes straight to the network as usual
   if (e.request.mode !== "navigate") return;
+  // a page shown inside the desktop (Symbol Land Animation Studio) loads as it would without us
+  if (e.request.destination === "iframe") return;
   e.respondWith(fetch(e.request).catch(() => new Response(OFFLINE, { headers: { "Content-Type": "text/html; charset=utf-8" } })));
 });
 

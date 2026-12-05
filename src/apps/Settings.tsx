@@ -26,7 +26,7 @@ import { Confirm, PersonAvatar, RiskDialog, Seg, Sensitive } from "../ui/common.
 import { useWidth } from "../ui/hooks.ts";
 import { download } from "../lib/backup.ts";
 import { ACTIONS, bindingOf, comboOf, showCombo } from "../ui/shortcuts.ts";
-import { APPS, DOCK_DEFAULT, HANG_DEFAULT, type AppId, type ClassicApp, type DockPrefs } from "../lib/store.ts";
+import { APPS, DOCK_DEFAULT, HANG_DEFAULT, KID_RULE_DEFAULTS, KID_RULE_LABELS, type AppId, type ClassicApp, type DockPrefs, type KidRules } from "../lib/store.ts";
 import { library } from "../lib/xdc.ts";
 import { backupNow, listBackups, restore, testServer, type RemoteBackup } from "../lib/serverBackup.ts";
 import { ICONS } from "../ui/desktopApi.tsx";
@@ -880,6 +880,7 @@ function AccountsSection() {
 
 function AdultSection() {
   const s = useDesk();
+  const rules = { ...KID_RULE_DEFAULTS, ...s.kidRules };
   const keyholder = s.role() === "keyholder";
   // the unlock box (a) and the new passcode (fresh, b) are separate: sharing one made phones report "don't match"
   const [a, setA] = useState("");
@@ -973,6 +974,20 @@ function AdultSection() {
       </button>
       {!s.adult ? <span className="small faint" style={{ marginLeft: 8 }}>Set a passcode first.</span> : null}
       {note ? <div className="note small" style={{ marginTop: 10 }}>{note}</div> : null}
+      <h4 style={{ marginTop: 18 }}>What toddler mode allows</h4>
+      <p className="small muted">
+        One switch for each. Making, moving, renaming and deleting reach only what was made in toddler mode (marked 🧸), never your own shelves and playlists.
+        Every device follows the same switches.
+      </p>
+      {(Object.keys(KID_RULE_DEFAULTS) as (keyof KidRules)[]).map((k) => (
+        <label key={k} className="row" style={{ alignItems: "flex-start", gap: 8, marginBottom: 6 }}>
+          <input type="checkbox" checked={rules[k]} disabled={!s.adult} onChange={(e) => s.set({ kidRules: { ...s.kidRules, [k]: e.target.checked } })} />
+          <span>
+            {KID_RULE_LABELS[k][0]}
+            <span className="small faint"> · {KID_RULE_LABELS[k][1]}</span>
+          </span>
+        </label>
+      ))}
     </>
   );
 }

@@ -6,7 +6,9 @@ import {
 } from "lucide-react";
 import { Film, ListPlus, Music as MusicIcon } from "lucide-react";
 import { openProps } from "../ui/Properties.tsx";
-import { openInMusic, openInTab, openInTheater, playFolderInMusic, queueInTheaterFile } from "../lib/openIn.ts";
+import { openInMusic, openInTab, openInTheater, playFolderInMusic, queueInTheaterFile, songFor, songIdsIn } from "../lib/openIn.ts";
+import { musicPlaylistItems, videoPlaylistItems } from "../lib/playlistMenus.tsx";
+import { libraryVideoAt, libraryVideosUnder, makeShelfOf } from "../lib/theater.ts";
 import { desk } from "../lib/store.ts";
 import { Markdown } from "../ui/common.tsx";
 import { openMenu, openMenuAt, type MenuItem } from "../ui/ContextMenu.tsx";
@@ -297,10 +299,37 @@ function FileBrowser({ mode, go, pick }: { mode: Mode; go?: { path: string; at: 
     return [
       ...(!many ? [{ label: e.dir ? "Open" : k === "xdc" ? "Open in Games & Apps" : "Preview", run: () => (k === "xdc" || e.dir ? activate(e) : setSel([e.path])) }] : []),
       ...(!many && !e.dir && mode === "browse" ? openInItems(e, k) : []),
+      ...(!many && !e.dir && mode === "browse" && (k === "audio" || e.ext === "wma")
+        ? [
+            ...musicPlaylistItems(async () => {
+              const it = await songFor(e.path);
+              return it.kind === "track" && !it.id.startsWith("file:") ? [it.id] : [];
+            }, e.name),
+            { sep: true } as MenuItem,
+          ]
+        : []),
+      ...(!many && !e.dir && mode === "browse" && k === "video"
+        ? [...videoPlaylistItems(async () => [(await libraryVideoAt(e.path))?.id].filter((x): x is string => Boolean(x)), e.name), { sep: true } as MenuItem]
+        : []),
       ...(!many && e.dir && mode === "browse"
         ? [
             { label: "Play the music in it", icon: <MusicIcon size={14} />, run: () => void playFolderInMusic(e.path) },
             { label: "Shuffle the music in it", icon: <MusicIcon size={14} />, run: () => void playFolderInMusic(e.path, true) },
+            { sep: true } as MenuItem,
+            ...musicPlaylistItems(() => songIdsIn(e.path), e.name),
+            { sep: true } as MenuItem,
+            ...videoPlaylistItems(async () => (await libraryVideosUnder(e.path)).map((v) => v.id), e.name),
+            ...(ov?.wholePc.local && !e.path.startsWith("device:")
+              ? [
+                  {
+                    label: "Make it a Theatre shelf",
+                    icon: <Film size={14} />,
+                    hint: "played from where it is",
+                    run: () => void makeShelfOf(e.path).then((n) => desk().say(`${n} is a Theatre shelf now, played from where it is (nothing is copied). Its videos show up once it has been looked through.`), fail),
+                  } as MenuItem,
+                ]
+              : []),
+            { sep: true } as MenuItem,
           ]
         : []),
       ...(!many && !e.dir ? [{ label: "Download to this device", icon: <Download size={14} />, run: () => downloadToDevice(e.path) }] : []),

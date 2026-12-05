@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Part Workshop</title>
+<style>
+  :root { --bg:#1b1530; --panel:#27203f; --line:#3d3360; --ink:#f3efff; --soft:#b7abd8; --a:#bd72f3; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,"Segoe UI",sans-serif; }
+  button,input,select { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:5px 9px; }
+  button { cursor:pointer; } button.on { background:var(--a); border-color:var(--a); color:#fff; } button:disabled { opacity:.4; }
+  input[type=color] { padding:0; width:38px; height:32px; } input[type=range] { padding:0; width:100px; vertical-align:middle; } input[type=file] { display:none; }
+  #app { display:flex; flex-direction:column; height:100%; }
+  .bar { display:flex; gap:6px; align-items:center; padding:6px 8px; background:var(--panel); flex-wrap:wrap; }
+  .soft { color:var(--soft); } .grow { flex:1; }
+  #mid { flex:1; display:flex; min-height:0; }
+  #tools { display:flex; flex-direction:column; gap:5px; padding:6px; background:var(--panel); overflow-y:auto; }
+  #stage { flex:1; min-width:0; position:relative; touch-action:none; background:#120e22; }
+  #view { position:absolute; inset:0; margin:auto; max-width:100%; max-height:100%; }
+  #list { width:250px; overflow-y:auto; background:var(--panel); padding:6px; display:flex; flex-direction:column; gap:5px; }
+  .part { border:1px solid var(--line); border-radius:9px; padding:5px; cursor:pointer; }
+  .part.on { border-color:var(--a); background:#3a2c63; }
+  .part .row { display:flex; gap:4px; align-items:center; margin-top:3px; }
+  .part canvas { width:40px; height:40px; background:#fff; border-radius:5px; flex:none; }
+  .part button, .part select { padding:1px 6px; }
+  #hint { padding:4px 10px; background:#3a2c63; min-height:28px; }
+  @media (pointer:coarse) { button,select { min-height:40px; } .part button,.part select { min-height:32px; } }
+  #list.shut { display:none; }
+  @media (max-width:700px), (max-height:500px) { #mid { flex-direction:column; } #tools { flex-direction:row; overflow-x:auto; order:2; padding:4px; } #tools button { flex:none; } #stage { flex:1; min-height:0; } #list { order:3; width:100%; max-height:38%; } .bar { flex-wrap:nowrap; overflow-x:auto; padding:4px 6px; } .bar>* { flex:none; white-space:nowrap; } #hint { white-space:nowrap; overflow-x:auto; min-height:0; font-size:12px; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <select id="start" aria-label="Start"><option value="">✚ Start…</option><option value="front">A new person (facing you)</option><option value="side">A new animal (sideways)</option><option value="free">Something else</option></select>
+    <select id="from" aria-label="From a character"><option value="">⧉ From a character…</option></select>
+    <select id="borrow" aria-label="Borrow a part"><option value="">⇄ Borrow a part…</option></select>
+    <select id="picture" aria-label="Put a picture on this part"><option value="">🖼 Picture onto this part…</option></select>
+    <span class="grow"></span>
+    <input id="name" placeholder="Their name" maxlength="24" style="width:140px">
+    <button id="try">▶ Try it</button>
+    <button id="save" class="on">Save character</button>
+  </div>
+  <div class="bar">
+    <label>Colour <input type="color" id="color" value="#000000"></label>
+    <label>Size <input type="range" id="size" min="2" max="90" value="12"></label>
+    <button id="undo">↶</button>
+    <button id="smaller" title="Make this part smaller">－</button><button id="bigger" title="Make this part bigger">＋</button>
+    <button id="flip" title="Mirror this part">⇋ Flip</button>
+    <button id="ghost" class="on" title="Show the other parts faintly">👻 Others faint</button>
+    <button id="guide" class="on" title="A faint idea of where each part goes">┄ Guide</button>
+    <button id="showlist" title="Show or hide the list of parts">☰ Parts</button>
+  </div>
+  <div id="hint">Pick “Start” for a blank character, or “From a character” to take one apart.</div>
+  <div id="mid">
+    <div id="tools"></div>
+    <div id="stage"><canvas id="view" width="1000" height="1000"></canvas></div>
+    <div id="list"></div>
+  </div>
+</div>
+<input type="file" id="file" accept="image/*">
+<script src="/api/letter-studio/cast.js"></script>
+<script src="examples-cast.js"></script>
+<script src="examples-art.js"></script>
+<script src="chars.js"></script>
+<script src="zoom.js"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s), N = 1000;
+const view = $("#view"), g = view.getContext("2d");
+const make = (w = N, h = N) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("That picture couldn't be read.")); i.src = src; });
+const say = (t) => ($("#hint").textContent = t);
+
+// the guided order: what to draw, where it usually goes, and how it moves
+const KINDS = {
+  front: [["leftLeg", "Left leg", "swing", [395, 640, 90, 320]], ["rightLeg", "Right leg", "swing", [515, 640, 90, 320]], ["body", "Body", "still", [380, 380, 240, 290]], ["leftArm", "Left arm", "swing", [290, 400, 80, 270]], ["rightArm", "Right arm", "swing", [630, 400, 80, 270]], ["head", "Head and hair", "nod", [360, 90, 280, 300]]],
+  side: [["backFar", "Far back leg", "swing", [330, 620, 70, 300]], ["frontFar", "Far front leg", "swing", [640, 620, 70, 300]], ["tail", "Tail", "swing", [90, 190, 150, 360]], ["backNear", "Near back leg", "swing", [230, 620, 70, 320]], ["frontNear", "Near front leg", "swing", [560, 620, 70, 320]], ["body", "Body", "still", [200, 430, 530, 240]], ["head", "Head", "nod", [560, 180, 300, 300]]],
+  free: [["body", "Body", "still", [300, 300, 400, 500]], ["head", "Head", "nod", [350, 120, 300, 260]]],
+};
+const MOTIONS = { still: "stays", nod: "nods", swing: "swings", flap: "flaps", sway: "sways like cloth", bounce: "bounces" };
+const MOTION_OF = { body: "still", head: "nod", skirt: "sway", tail: "swing" };
+
+let proj = { view: "front", parts: [], eyes: [], mouth: null, skin: "#ffffff" }, at = 0, tool = "brush", ghost = true, guides = true, trying = false, drag = null, undos = [], lasso = [];
+const layer = (name, label, motion, guide) => { const c = make(); return { name, label, motion, guide, c, g: c.getContext("2d", { willReadFrequently: true }), joint: null }; };
+const cur = () => proj.parts[at];
+const snap = () => { const p = cur(); if (!p) return; undos.push({ p, px: p.g.getImageData(0, 0, N, N), joint: p.joint && [...p.joint] }); if (undos.length > 20) undos.shift(); };
+function begin(kind) { proj = { view: kind, parts: KINDS[kind].map((k) => layer(...k)), eyes: [], mouth: null, skin: "#ffffff" }; at = proj.parts.findIndex((p) => p.name === "body"); undos = []; lasso = []; list(); say("Draw the " + cur().label.toLowerCase() + " in the dashed space (or anywhere). Pick each part on the right, one at a time."); }
+
+function bounds(c) {
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let l = c.width, t = c.height, r = -1, b = -1;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 12) { const n = (i - 3) / 4, x = n % c.width, y = (n / c.width) | 0; if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y; }
+  return r < 0 ? null : { x: l, y: t, w: r - l + 1, h: b - t + 1 };
+}
+const jointOf = (p) => { if (p.joint) return p.joint; const b = bounds(p.c); if (!b) return [500, 500]; return /Leg|Arm|back|front/.test(p.name) ? [b.x + b.w / 2, b.y + b.h * 0.08] : p.name === "head" ? [b.x + b.w / 2, b.y + b.h * 0.92] : p.name === "skirt" ? [b.x + b.w / 2, b.y] : p.name === "tail" ? [b.x + b.w * 0.85, b.y + b.h * 0.85] : [b.x + b.w / 2, b.y + b.h / 2]; };
+
+function list() {
+  const box = $("#list"); box.textContent = "";
+  for (let i = proj.parts.length - 1; i >= 0; i--) {
+    const p = proj.parts[i], d = document.createElement("div"); d.className = "part" + (i === at ? " on" : "");
+    const top = document.createElement("div"); top.className = "row"; const th = make(80, 80); th.getContext("2d").drawImage(p.c, 0, 0, 80, 80); const nm = document.createElement("b"); nm.textContent = p.label; nm.className = "grow"; top.append(th, nm);
+    const row = document.createElement("div"); row.className = "row";
+    const sel = document.createElement("select"); for (const [k, v] of Object.entries(MOTIONS)) { const o = document.createElement("option"); o.value = k; o.textContent = v; sel.append(o); } sel.value = p.motion; sel.onclick = (e) => e.stopPropagation(); sel.onchange = () => (p.motion = sel.value); row.append(sel);
+    const b = (t, title, fn) => { const x = document.createElement("button"); x.textContent = t; x.title = title; x.onclick = (e) => { e.stopPropagation(); fn(); }; row.append(x); };
+    b("↑", "Nearer the front", () => move(i, 1)); b("↓", "Further back", () => move(i, -1));
+    b("⧉", "A copy of this part", () => { const n = layer(freeName(p.name), p.label + " copy", p.motion, p.guide); n.g.drawImage(p.c, 30, 0); n.joint = p.joint && [p.joint[0] + 30, p.joint[1]]; proj.parts.splice(i + 1, 0, n); at = i + 1; list(); });
+    b("✕", "Remove this part", async () => { if (proj.parts.length < 2 || !(await askYes("Remove “" + p.label + "”?", "", "Remove it"))) return; proj.parts.splice(i, 1); at = Math.min(at, proj.parts.length - 1); list(); });
+    d.append(top, row); d.onclick = () => { at = i; lasso = []; list(); say(p.label + ": draw it, then use Joint to mark where it turns."); }; box.append(d);
+  }
+  const add = document.createElement("button"); add.textContent = "+ Another part (wings, ears, a hat…)"; add.onclick = async () => { const n = (await askWords("What is the new part?", "Wing")).slice(0, 20); if (!n) return; proj.parts.push(layer(freeName("extra"), n, /wing/i.test(n) ? "flap" : /cape|dress|skirt|hair/i.test(n) ? "sway" : "swing")); at = proj.parts.length - 1; list(); }; box.append(add);
+}
+const freeName = (base) => { let n = base.replace(/\d+$/, ""), i = 1, name = n; while (proj.parts.some((p) => p.name === name)) name = n + ++i; return name; };
+const move = (i, d) => { const j = i + d; if (j < 0 || j >= proj.parts.length) return; const [p] = proj.parts.splice(i, 1); proj.parts.splice(j, 0, p); at = j; list(); };
+
+/* ---------- tools ---------- */
+const TOOLS = [["brush", "🖌 Draw"], ["erase", "◻ Erase"], ["fill", "🪣 Fill"], ["move", "✥ Move"], ["cut", "✂ Cut out"], ["joint", "⦿ Joint"], ["eye", "👁 Eyes"], ["mouth", "◡ Mouth"]];
+const TIPS = { cut: "Draw a loop round a piece of this part: it becomes a part of its own.", joint: "Tap where this part turns (a shoulder, a hip, a neck).", eye: "Drag from the middle of an eye to its side. Up to two.", mouth: "Drag from the middle of the mouth to its side." };
+for (const [t, label] of TOOLS) { const b = document.createElement("button"); b.textContent = label; b.dataset.t = t; b.onclick = () => setTool(t); $("#tools").append(b); }
+function setTool(t) { tool = t; lasso = []; for (const b of $("#tools").children) b.classList.toggle("on", b.dataset.t === t); if (TIPS[t]) say(TIPS[t]); }
+const pos = (e) => { const r = view.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * N, ((e.clientY - r.top) / r.height) * N]; };
+function stroke(a, b) { const x = cur().g; x.save(); x.lineCap = x.lineJoin = "round"; x.lineWidth = +$("#size").value; x.strokeStyle = $("#color").value; x.globalCompositeOperation = tool === "erase" ? "destination-out" : "source-over"; x.beginPath(); x.moveTo(...a); x.lineTo(b[0] + 0.01, b[1]); x.stroke(); x.restore(); }
+function flood(px, py) {
+  const x = px | 0, y = py | 0; if (x < 0 || y < 0 || x >= N || y >= N) return;
+  const img = cur().g.getImageData(0, 0, N, N), d = img.data, o = (y * N + x) * 4, base = [d[o], d[o + 1], d[o + 2], d[o + 3]], hit = new Uint8Array(N * N), todo = [y * N + x]; hit[todo[0]] = 1;
+  const same = (i) => Math.abs(d[i * 4] - base[0]) + Math.abs(d[i * 4 + 1] - base[1]) + Math.abs(d[i * 4 + 2] - base[2]) + Math.abs(d[i * 4 + 3] - base[3]) < 140;
+  const mask = [];
+  while (todo.length) { const i = todo.pop(); if (!same(i)) continue; mask.push(i); const cx = i % N; for (const n of [cx > 0 ? i - 1 : -1, cx < N - 1 ? i + 1 : -1, i - N, i + N]) if (n >= 0 && n < N * N && !hit[n]) { hit[n] = 1; todo.push(n); } }
+  const c = parseInt($("#color").value.slice(1), 16), set = (i) => { d[i * 4] = c >> 16; d[i * 4 + 1] = (c >> 8) & 255; d[i * 4 + 2] = c & 255; d[i * 4 + 3] = 255; };
+  for (const i of mask) { set(i); for (const n of [i - 1, i + 1, i - N, i + N]) if (n >= 0 && n < N * N && d[n * 4 + 3] < 200) set(n); }
+  cur().g.putImageData(img, 0, 0);
+}
+// what's inside the loop leaves this part and becomes a new one, ready to move on its own
+async function cutOut() {
+  const from = cur(); if (lasso.length < 6) return;
+  const path = new Path2D(); lasso.forEach((p, i) => (i ? path.lineTo(...p) : path.moveTo(...p))); path.closePath();
+  const piece = layer(freeName("extra"), "Cut from " + from.label, "swing"); piece.g.save(); piece.g.clip(path); piece.g.drawImage(from.c, 0, 0); piece.g.restore();
+  if (!bounds(piece.c)) return say("Nothing of this part was inside that loop.");
+  snap(); from.g.save(); from.g.globalCompositeOperation = "destination-out"; from.g.fill(path); from.g.restore();
+  proj.parts.splice(at + 1, 0, piece); at++;
+  // a piece can take a standard place (head, tail, an arm…) so it moves like one
+  const free = KINDS[proj.view].filter(([n]) => !proj.parts.some((p) => p.name === n && bounds(p.c)));
+  const picked = free.length ? await askPick("What is this piece?", "A part with a name moves the way that part does.", free.map((k) => k[1]), "Just an extra part") : -1;
+  const k = free[picked];
+  if (k) { const old = proj.parts.findIndex((p) => p.name === k[0]); piece.name = k[0]; piece.label = k[1]; piece.motion = k[2]; piece.guide = k[3]; if (old >= 0 && proj.parts[old] !== piece) { proj.parts.splice(old, 1); at = proj.parts.indexOf(piece); } }
+  list(); say("Cut out. Where it was cut from may need a little drawing to fill the gap.");
+}
+const touches = new Set();
+view.onpointerdown = (e) => {
+  if (trying) return; if (!cur()) return say("Pick “Start” or “From a character” first.");
+  view.setPointerCapture(e.pointerId); const p = pos(e);
+  if (tool === "joint") { snap(); cur().joint = p; return say("Joint set. ▶ Try it shows how it moves."); }
+  if (tool === "fill") { snap(); flood(...p); return list(); }
+  if (tool === "eye" || tool === "mouth") return void (drag = { from: p, to: p });
+  if (tool === "cut") { lasso = [p]; drag = { cut: true }; return; }
+  snap(); drag = { from: p, last: p };
+  if (tool === "move") { drag.copy = make(); drag.copy.getContext("2d").drawImage(cur().c, 0, 0); drag.joint = cur().joint && [...cur().joint]; } else stroke(p, p);
+};
+view.onpointermove = (e) => {
+  if (!drag) return; const p = pos(e);
+  if (drag.cut) return void lasso.push(p);
+  if (tool === "eye" || tool === "mouth") return void (drag.to = p);
+  if (tool === "move") { const dx = p[0] - drag.from[0], dy = p[1] - drag.from[1], x = cur().g; x.clearRect(0, 0, N, N); x.drawImage(drag.copy, dx, dy); cur().joint = drag.joint && [drag.joint[0] + dx, drag.joint[1] + dy]; return; }
+  stroke(drag.last, p); drag.last = p;
+};
+view.onpointerup = view.onpointercancel = () => {
+  if (!drag) return; const d = drag; drag = null;
+  if (d.cut) { cutOut(); lasso = []; return; }
+  if (tool === "eye" || tool === "mouth") {
+    const rx = Math.max(12, Math.hypot(d.to[0] - d.from[0], d.to[1] - d.from[1])), f = { x: d.from[0], y: d.from[1], rx, ry: rx * (tool === "eye" ? 0.75 : 0.55) };
+    if (tool === "eye") { if (proj.eyes.length >= 2) proj.eyes = []; proj.eyes.push(f); } else { proj.mouth = f; const at_ = g.getImageData(f.x | 0, Math.max(0, (f.y - f.ry * 2) | 0), 1, 1).data; proj.skin = "rgb(" + at_[0] + "," + at_[1] + "," + at_[2] + ")"; }
+    return;
+  }
+  list();
+};
+$("#undo").onclick = () => { const u = undos.pop(); if (!u) return; u.p.g.putImageData(u.px, 0, 0); u.p.joint = u.joint; list(); };
+function reshape(k, flip) { const p = cur(); if (!p || !bounds(p.c)) return; snap(); const [jx, jy] = jointOf(p), copy = make(); copy.getContext("2d").drawImage(p.c, 0, 0); p.g.clearRect(0, 0, N, N); p.g.save(); p.g.translate(jx, jy); p.g.scale(flip ? -k : k, k); p.g.translate(-jx, -jy); p.g.drawImage(copy, 0, 0); p.g.restore(); list(); }
+$("#smaller").onclick = () => reshape(0.92); $("#bigger").onclick = () => reshape(1.08); $("#flip").onclick = () => reshape(1, true);
+$("#ghost").onclick = (e) => { ghost = !ghost; e.target.classList.toggle("on", ghost); };
+$("#guide").onclick = (e) => { guides = !guides; e.target.classList.toggle("on", guides); };
+$("#try").onclick = (e) => { trying = !trying; e.target.classList.toggle("on", trying); e.target.textContent = trying ? "■ Stop" : "▶ Try it"; };
+
+/* ---------- characters: taking apart, borrowing, saving ---------- */
+let mine = [];
+const everyone = () => [...(window.CAST || []).filter((c) => !mine.some((m) => m.name === c.name)), ...mine];
+// the white paper round a drawing becomes see-through
+function paperOff(img) {
+  const k = Math.min(1, N / Math.max(img.width, img.height)), c = make(img.width * k, img.height * k), x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, c.width, c.height);
+  const w = c.width, h = c.height, px = x.getImageData(0, 0, w, h), d = px.data, seen = new Uint8Array(w * h), todo = [];
+  for (let i = 0; i < w; i++) todo.push(i, (h - 1) * w + i); for (let j = 0; j < h; j++) todo.push(j * w, j * w + w - 1);
+  while (todo.length) { const i = todo.pop(); if (seen[i]) continue; seen[i] = 1; const p = i * 4; if (d[p + 3] > 20 && !(d[p] > 232 && d[p + 1] > 232 && d[p + 2] > 232)) continue; d[p + 3] = 0; const a = i % w; if (a > 0) todo.push(i - 1); if (a < w - 1) todo.push(i + 1); if (i >= w) todo.push(i - w); if (i < w * (h - 1)) todo.push(i + w); }
+  x.putImageData(px, 0, 0); return c;
+}
+// any character as separate full-size layers, whether it was cut out of a drawing or made here
+async function layersOf(def) {
+  const out = [], label = (n) => KINDS[def.view]?.find((k) => k[0] === n)?.[1] ?? { skirt: "Dress or skirt", tail: "Tail" }[n] ?? n;
+  const names = def.order || Object.keys(def.parts), made = def.parts[names[0]]?.img;
+  const art = made ? null : paperOff(await load(def.src)), s = art ? Math.min(N / art.width, N / art.height) : 1;
+  const ox = art ? (N - art.width * s) / 2 : 0, oy = art ? (N - art.height * s) / 2 : 0;
+  const order = def.order || ["tail", "backFar", "frontFar", "backNear", "frontNear", "leftLeg", "rightLeg", "skirt", "body", "leftArm", "rightArm", "head"].filter((n) => def.parts[n]);
+  for (const n of order) {
+    const p = def.parts[n]; if (!p) continue;
+    const l = layer(n, p.label || label(n), p.motion || MOTION_OF[n] || (def.view === "free" ? "still" : "swing"), KINDS[def.view]?.find((k) => k[0] === n)?.[3]);
+    if (p.img) { l.g.drawImage(await load(p.img), p.x, p.y); l.joint = [...p.joint]; }
+    else {
+      const to = ([a, b]) => [ox + a * art.width * s, oy + b * art.height * s], path = new Path2D(); p.points.map(to).forEach((q, i) => (i ? path.lineTo(...q) : path.moveTo(...q))); path.closePath();
+      l.g.save(); l.g.clip(path); l.g.drawImage(art, ox, oy, art.width * s, art.height * s); l.g.restore(); l.joint = to(p.joint);
+      // as in the animation: an arm drawn over the body is taken out of it, and what it hid is filled in
+      const trace = (list) => { l.g.beginPath(); list.map(to).forEach((q, i) => (i ? l.g.lineTo(...q) : l.g.moveTo(...q))); l.g.closePath(); };
+      if (def.view === "front" && (n === "body" || n === "skirt")) { l.g.save(); l.g.globalCompositeOperation = "destination-out"; for (const arm of ["leftArm", "rightArm"]) { const o = def.parts[arm]; if (o && !def.mirror?.[arm]) { trace(o.points); l.g.fill(); } } l.g.restore(); }
+      for (const f of p.fill || []) {
+        l.g.save(); l.g.globalCompositeOperation = f.over ? "source-over" : "destination-over";
+        if (f.line) { l.g.strokeStyle = "#0b0b0b"; l.g.lineWidth = f.width * art.width * s; l.g.lineCap = l.g.lineJoin = "round"; l.g.beginPath(); f.line.map(to).forEach((q, i) => (i ? l.g.lineTo(...q) : l.g.moveTo(...q))); l.g.stroke(); }
+        else { trace(f.points); l.g.fillStyle = f.colour; l.g.fill(); }
+        l.g.restore();
+      }
+    }
+    out.push(l);
+  }
+  // far legs that are only borrowed while animating come apart as whole legs too
+  for (const [name, from] of Object.entries(def.copy || {})) {
+    const near = out.find((q) => q.name === from), far = out.find((q) => q.name === name), at_ = def.joints?.[name];
+    if (!near || !far || !at_ || !art) continue;
+    const to = [ox + at_[0] * art.width * s, oy + at_[1] * art.height * s];
+    far.g.clearRect(0, 0, N, N); far.g.drawImage(near.c, to[0] - near.joint[0], to[1] - near.joint[1]); far.joint = to;
+  }
+  const face = (f) => (!f ? null : made ? { ...f } : { x: ox + f[0] * art.width * s, y: oy + f[1] * art.height * s, rx: f[2] * art.width * s, ry: f[3] * art.height * s });
+  return { view: def.view, parts: out, eyes: (def.eyes || []).map(face), mouth: face(def.mouth), skin: def.skin || "#ffffff" };
+}
+function lists() {
+  const fill = (sel, items) => { while (sel.options.length > 1) sel.remove(1); for (const [v, t] of items) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.append(o); } };
+  fill($("#from"), everyone().map((c) => [c.name, c.name]));
+  fill($("#borrow"), everyone().flatMap((c) => Object.keys(c.parts).map((n) => [JSON.stringify([c.name, n]), c.name + ": " + n.replace(/([A-Z])/g, " $1").toLowerCase()])));
+  fill($("#picture"), [["file", "From this device…"], ...(window.EXAMPLE_ART || [])]);
+}
+$("#start").onchange = async (e) => { const v = e.target.value; e.target.value = ""; if (v && (!proj.parts.some((p) => bounds(p.c)) || (await askYes("Start fresh?", "What's on the table is put away.", "Start fresh")))) { begin(v); $("#name").value = ""; } };
+$("#from").onchange = async (e) => {
+  const v = e.target.value; e.target.value = ""; const def = everyone().find((c) => c.name === v); if (!def) return;
+  if (proj.parts.some((p) => bounds(p.c)) && !(await askYes("Take " + v + " apart?", "What's on the table is put away.", "Take them apart"))) return;
+  say("Taking " + v + " apart…"); proj = await layersOf(def); at = proj.parts.length - 1; undos = []; $("#name").value = def.name + " (mine)"; list(); say("Here are " + v + "'s parts. Change any of them; the original stays as it is.");
+};
+$("#borrow").onchange = async (e) => {
+  const v = e.target.value; e.target.value = ""; if (!v) return; if (!proj.parts.length) return say("Start a character first, then borrow parts for it.");
+  const [who, n] = JSON.parse(v), whole = await layersOf(everyone().find((c) => c.name === who)), theirs = whole.parts.find((p) => p.name === n); if (!theirs) return;
+  // a borrowed head brings its own eyes and mouth
+  const face_ = () => { if (n === "head") Object.assign(proj, { eyes: whole.eyes.filter(Boolean), mouth: whole.mouth, skin: whole.skin }); };
+  const i = proj.parts.findIndex((p) => p.name === n);
+  if (i >= 0 && (!bounds(proj.parts[i].c) || (await askYes("Swap the " + proj.parts[i].label.toLowerCase() + "?", "Or add " + who + "'s beside yours.", "Swap", "Add beside"))))  { theirs.guide = proj.parts[i].guide; proj.parts[i] = theirs; at = i; face_(); }
+  else { theirs.name = freeName(n); theirs.label = who + "'s " + theirs.label.toLowerCase(); proj.parts.push(theirs); at = proj.parts.length - 1; }
+  list(); say("Borrowed. Move, flip and resize it to fit.");
+};
+async function onto(url) { if (!cur()) { begin("front"); } snap(); const art = paperOff(await load(url)), s = Math.min(N / art.width, N / art.height); cur().g.drawImage(art, (N - art.width * s) / 2, (N - art.height * s) / 2, art.width * s, art.height * s); list(); setTool("cut"); }
+$("#picture").onchange = (e) => { const v = e.target.value; e.target.value = ""; if (v === "file") $("#file").click(); else if (v) onto(v); };
+$("#file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) onto(URL.createObjectURL(f)).catch((x) => say(x.message)); };
+$("#save").onclick = async () => {
+  const name = $("#name").value.trim(); if (!name) return say("Give them a name first (top right).");
+  if ((window.CAST || []).some((c) => c.name === name)) return say("That's an example's name: choose one of your own.");
+  const def = { name, view: proj.view, parts: {}, order: [], skin: proj.skin, eyes: proj.eyes, mouth: proj.mouth, made: Date.now() }, all = make();
+  let top = N, bottom = 0;
+  for (const p of proj.parts) { const b = bounds(p.c); if (!b) continue; const c = make(b.w, b.h); c.getContext("2d").drawImage(p.c, -b.x, -b.y); def.parts[p.name] = { img: c.toDataURL(), x: b.x, y: b.y, joint: jointOf(p), motion: p.motion, label: p.label }; def.order.push(p.name); all.getContext("2d").drawImage(p.c, 0, 0); top = Math.min(top, b.y); bottom = Math.max(bottom, b.y + b.h); }
+  if (!def.order.length) return say("Draw something first!");
+  def.src = all.toDataURL();
+  try { if (mine.some((m) => m.name === name) && !(await askYes("Replace " + name + "?", "There's a character of that name already.", "Replace"))) return; await Chars.put(def); mine = await Chars.all(); lists(); say(name + " is saved. Open Animate and pick them from the list."); }
+  catch (e) { say(e.message || String(e)); }
+};
+
+/* ---------- drawing the table ---------- */
+function paint(now) {
+  const t = now / 1000;
+  g.clearRect(0, 0, N, N); g.fillStyle = "#fff"; g.fillRect(0, 0, N, N);
+  proj.parts.forEach((p, i) => {
+    const m = trying ? p.motion : "", [jx, jy] = m ? jointOf(p) : [0, 0], side = /left|backNear|frontFar/.test(p.name) ? 1 : -1;
+    g.save(); g.globalAlpha = trying || i === at || !ghost ? 1 : 0.32;
+    if (m === "swing") { g.translate(jx, jy); g.rotate(Math.sin(t * 5) * 0.22 * side); g.translate(-jx, -jy); }
+    if (m === "flap") { g.translate(jx, jy); g.rotate(Math.sin(t * 11) * 0.3 * (jx < 500 ? 1 : -1)); g.translate(-jx, -jy); }
+    if (m === "nod") { g.translate(jx, jy); g.rotate(Math.sin(t * 2.4) * 0.07); g.translate(-jx, -jy); }
+    if (m === "bounce") g.translate(0, -Math.abs(Math.sin(t * 5)) * 28);
+    if (m === "sway") { for (let y = 0; y < N; y += 20) { const q = Math.max(0, (y - jy) / (N - jy || 1)); g.drawImage(p.c, 0, y, N, 21, Math.sin(t * 5 - q * 4) * 40 * q, y, N, 21); } }
+    else g.drawImage(p.c, 0, 0);
+    g.restore();
+  });
+  const p = cur();
+  if (!trying && p) {
+    if (guides && p.guide) { g.save(); g.setLineDash([10, 10]); g.strokeStyle = "#8a4fd877"; g.lineWidth = 3; g.beginPath(); g.roundRect(...p.guide, 40); g.stroke(); g.restore(); }
+    const [jx, jy] = jointOf(p); g.strokeStyle = "#e0405f"; g.lineWidth = 4; g.beginPath(); g.arc(jx, jy, 11, 0, 7); g.moveTo(jx - 18, jy); g.lineTo(jx + 18, jy); g.moveTo(jx, jy - 18); g.lineTo(jx, jy + 18); g.stroke();
+    g.strokeStyle = "#1e88e5aa"; g.lineWidth = 3; for (const f of [...proj.eyes, proj.mouth].filter(Boolean)) { g.beginPath(); g.ellipse(f.x, f.y, f.rx, f.ry, 0, 0, 7); g.stroke(); }
+    if (drag && (tool === "eye" || tool === "mouth")) { const r = Math.hypot(drag.to[0] - drag.from[0], drag.to[1] - drag.from[1]); g.beginPath(); g.ellipse(...drag.from, r, r * 0.7, 0, 0, 7); g.stroke(); }
+    if (lasso.length > 1) { g.setLineDash([8, 8]); g.strokeStyle = "#8a4fd8"; g.beginPath(); lasso.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q))); g.stroke(); g.setLineDash([]); }
+  }
+  requestAnimationFrame(paint);
+}
+$("#showlist").onclick = () => $("#list").classList.toggle("shut");
+if (matchMedia("(max-width:700px), (max-height:500px)").matches) $("#list").classList.add("shut");
+// two fingers zoom and move; a stroke the first finger began is taken back
+Zoom($("#stage"), view, { pinch: true, onPinch: () => { if (drag && !drag.cut && tool !== "eye" && tool !== "mouth") $("#undo").click(); drag = null; lasso = []; } });
+(async () => { mine = await Chars.all(); lists(); Chars.onChange(async () => { mine = await Chars.all(); lists(); }); setTool("brush"); begin("front"); requestAnimationFrame(paint); })();
+</script>
+<script src="windows.js"></script>
+</body>
+</html>

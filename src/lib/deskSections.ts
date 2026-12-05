@@ -12,7 +12,7 @@ export const KEY = "pandora-dee-desktop";
 /** How this device looks and is used: never shared. */
 export const PER_DEVICE = [
   "wins", "zTop", "menuBar", "bar", "clock", "wallpaper", "fontSize", "uiScale", "firstRun", "focus", "hangout", "dock",
-  "touch", "memory", "libView", "libSort", "libSection", "appPrefs", "studioPkg", "toddler", "roomId", "roomTabs",
+  "touch", "memory", "libView", "libSort", "libSection", "appPrefs", "studioPkg", "toddler", "hostLook", "kidLook", "roomId", "roomTabs",
 ] as const;
 /** What only this page holds, for as long as it's open: who's signed in, an unlocked adult shelf, the sign-in check
  *  passed, who's typing, a game, a toast. Never saved, never shared (one device unlocking the adult shelf mustn't

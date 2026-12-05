@@ -1289,3 +1289,11 @@ body.side-dragging { cursor: col-resize; user-select: none; }
 .theater-jf-tile > .theater-card { flex: 1; min-width: 0; }
 .theater-jf-more { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; border: 0; background: rgba(12, 10, 20, .72); color: #fff; cursor: pointer; opacity: .85; }
 .theater-jf-more:hover, .theater-jf-more:focus-visible { opacity: 1; background: rgba(12, 10, 20, .95); }
+
+/* Symbol Land Animation Studio fills its window */
+.letters-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}

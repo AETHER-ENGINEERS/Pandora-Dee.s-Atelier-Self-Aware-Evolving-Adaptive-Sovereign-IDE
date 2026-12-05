@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, FileDown, FileUp, HardDrive, Maximize, Minimize, MonitorPlay, MonitorSmartphone, Library, Network, PanelLeft, Smartphone, Tv, Download, Film, Copy, ExternalLink, Link2, Folder, FolderInput, FolderOpen, FolderPlus, ListMusic, ListPlus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Repeat, Search, Shuffle, Star, Trash2, Upload, X } from "lucide-react";
-import { desk, useDesk } from "../lib/store.ts";
+import { KID_RULE_DEFAULTS, desk, useDesk } from "../lib/store.ts";
+import { shuffled } from "../lib/music.ts";
 import { baseName, downloadToDevice, fileApi, pickInExplorer, rawUrl } from "../lib/explorer.ts";
 import { KINDS, kindOf, placeIn, type Kind } from "../lib/videoKinds.ts";
 import { matchEntries, nameFromFile, parsePlaylist, readDeviceFile, saveTextToDevice, saveToVault, writeM3u } from "../lib/playlistFile.ts";
@@ -163,7 +164,8 @@ export function TheaterApp() {
     setPlaying(have?.id ?? `file:${asked}`);
     setAsked(null);
   }, [asked, lib, error]);
-  const playlists = lib?.playlists ?? [];
+  // in toddler mode only the playlists made there: the grown-ups' own are neither added to nor changed
+  const playlists = (lib?.playlists ?? []).filter((p) => !toddler || p.kids);
   const playlist = shelf.startsWith(LIST) ? (playlists.find((p) => p.id === shelf.slice(LIST.length)) ?? null) : null;
   const [target, setTarget] = useState(savedShelf);
   const pick = useRef<HTMLInputElement>(null);
@@ -209,8 +211,13 @@ export function TheaterApp() {
   const [viaRoot, setViaRoot] = useState("");
   // toddler mode: only the collections marked for it, and only inside their shows
   const kidsCols = collections.filter((c) => c.kids);
-  const hideAll = toddler && !kidsCols.length;
-  const kidsOk = !toddler || (collection ? Boolean(collection.kids) : Boolean(via?.kids) && shelf === loc.shelf && (!viaRoot || where === viaRoot || where.startsWith(`${viaRoot}/`)));
+  // what toddler mode is allowed (Settings → Adult shelf), and the shelves made in it (🧸)
+  const kr = { ...KID_RULE_DEFAULTS, ...useDesk((st) => st.kidRules) };
+  const kidShelves = new Set(lib?.kidShelves ?? []);
+  const mayMove = (shelfName: string) => !toddler || (kr.organise && kidShelves.has(shelfName));
+  const mayRemove = (shelfName: string) => !toddler || (kr.remove && kidShelves.has(shelfName));
+  const hideAll = toddler && !kidsCols.length && !kidShelves.size && !playlists.some((p) => p.kids);
+  const kidsOk = !toddler || kidShelves.has(shelf) || Boolean(playlist?.kids) || (collection ? Boolean(collection.kids) : Boolean(via?.kids) && shelf === loc.shelf && (!viaRoot || where === viaRoot || where.startsWith(`${viaRoot}/`)));
   useEffect(() => {
     if (toddler && !kidsOk) {
       setVia(null);
@@ -302,16 +309,17 @@ export function TheaterApp() {
     ];
   };
   /** Properties for one video: where its file is (not for links, or videos kept on Jellyfin or another device). */
+  const plItems = (v: Video): MenuItem[] => (toddler && !kr.playlists ? [] : addToPlaylistItems(v, playlists));
   const videoProps = (v: Video): MenuItem[] => (v.link || v.jf || v.device ? [] : placeItems({ abs: v.path, title: v.name }));
   /** "Add to shelf" for one video (moved there). */
   const videoShelfItems = (v: Video): MenuItem[] =>
-    toddler || v.watched || v.device
+    !mayMove(v.shelf) || v.watched || v.device
       ? []
       : [
           ...(v.link ? linkItems(v) : [{ sep: true } as MenuItem, { label: "Rename…", icon: <Pencil size={14} />, run: () => void renameVideo(v.path, v.name) } as MenuItem]),
           { sep: true },
           { heading: "Add to shelf" },
-          ...["", ...shelves]
+          ...(toddler ? [...kidShelves] : ["", ...shelves])
             .filter((x) => x !== v.shelf)
             .map(
               (x): MenuItem => ({
@@ -342,7 +350,7 @@ export function TheaterApp() {
     { sep: true },
     { label: "Open on YouTube", icon: <ExternalLink size={14} />, run: () => void window.open(v.path, "_blank", "noopener") },
     { label: "Copy the link", icon: <Copy size={14} />, run: () => void copyText(v.path) },
-    { label: "Take it out of the Theatre", icon: <Trash2 size={14} />, danger: true, run: () => void theaterApi.dropLink(v.id).then(() => (desk().say(`${v.name} is out of the Theatre.`), refreshLibrary()), fail) },
+    ...(mayRemove(v.shelf) ? [{ label: "Take it out of the Theatre", icon: <Trash2 size={14} />, danger: true, run: () => void theaterApi.dropLink(v.id).then(() => (desk().say(`${v.name} is out of the Theatre.`), refreshLibrary()), fail) } as MenuItem] : []),
   ];
 
   // ---- playlist files (M3U / M3U8 / PLS) ----
@@ -380,12 +388,76 @@ export function TheaterApp() {
     setOrder(list.map((v) => v.id));
     setPlaying((from ?? list[0]).id);
   };
+  /** Put these videos on a playlist (the ones not already on it), or on a new one: for a whole shelf, show, folder, kind
+   *  or collection. */
+  const addManyItems = (vs: Video[], what: string): MenuItem[] => {
+    if (toddler && !kr.playlists) return [];
+    const said = (e: unknown) => desk().say(e instanceof Error ? e.message : String(e));
+    const ids = [...new Set(vs.map((v) => v.id))];
+    return [
+      { heading: "Add to playlist" },
+      ...playlists.map(
+        (p): MenuItem => ({
+          label: p.name,
+          icon: <ListMusic size={14} />,
+          disabled: !ids.length,
+          run: () => {
+            const have = new Set(p.items);
+            const add = ids.filter((id) => !have.has(id));
+            if (!add.length) return desk().say(`Everything in ${what} is on ${p.name} already.`);
+            void changePlaylist({ id: p.id, items: [...p.items, ...add] }).then(() => desk().say(`${add.length} video${add.length === 1 ? "" : "s"} from ${what} added to ${p.name}.`), said);
+          },
+        }),
+      ),
+      {
+        label: "New playlist…",
+        icon: <ListPlus size={14} />,
+        disabled: !ids.length,
+        run: () =>
+          void askText("A new playlist", what, { placeholder: "Saturday cartoons", yes: "Make it" }).then((name) => {
+            if (name?.trim()) void changePlaylist({ name: name.trim(), items: ids }).then((p) => desk().say(`${p.name}: made, with ${ids.length} video${ids.length === 1 ? "" : "s"} from ${what}.`), said);
+          }),
+      },
+    ];
+  };
+  /** What another device shares: asked of it when a choice is made (it must have its page open), then played or queued
+   *  like any other videos. They're kept as known so a queue goes on while browsing elsewhere. */
+  const deviceMenu = (d: { name: string; path: string }): MenuItem[] => {
+    const withVideos = (go: (vs: Video[]) => void) => () =>
+      void theaterApi.deviceVideos(d.path).then(
+        (j) => {
+          if (!j.videos.length) return desk().say(`${d.name} isn't sharing any videos right now.`);
+          learnJf(j.videos);
+          go(j.videos);
+        },
+        (e) => desk().say(e instanceof Error ? e.message : String(e)),
+      );
+    return [
+      { label: "Play from the start", icon: <Play size={14} />, run: withVideos((vs) => playOn(vs)) },
+      { label: "Shuffle", icon: <Shuffle size={14} />, run: withVideos((vs) => playOn(shuffled(vs))) },
+      { sep: true } as MenuItem,
+      ...(toddler && !kr.queue ? [] : QUEUE_WHERE).map((w): MenuItem => ({ label: WHERE_LABEL[w].replace("album", "season"), run: withVideos((vs) => queueVideos(vs, w)) })),
+    ];
+  };
+  /** The same menu for any gathering of videos (a kind, a collection, everything, a folder in a virtual view). */
+  const listMenu = (vs: Video[], what: string): MenuItem[] => [
+    { label: "Play from the start", icon: <Play size={14} />, disabled: !vs.length, run: () => playOn(vs) },
+    { label: "Shuffle", icon: <Shuffle size={14} />, disabled: !vs.length, run: () => playOn(shuffled(vs)) },
+    { sep: true } as MenuItem,
+    ...queueItems(vs),
+    { sep: true } as MenuItem,
+    ...addManyItems(vs, what),
+  ];
   const showMenu = (s: string, rel: string, inCollection?: { c: Collection; i: number }): MenuItem[] => {
     const key = rel ? `${s}/${rel}` : s;
     const fail = (e: unknown) => desk().say(e instanceof Error ? e.message : String(e));
-    const items: MenuItem[] = [{ label: "Play from the start", icon: <Play size={14} />, run: () => playOn(underFolder(videosOf(s), rel)) }];
-    if (toddler) return items;
-    items.push(...queueItems(underFolder(videosOf(s), rel)), { sep: true });
+    const items: MenuItem[] = [
+      { label: "Play from the start", icon: <Play size={14} />, run: () => playOn(underFolder(videosOf(s), rel)) },
+      { label: "Shuffle", icon: <Shuffle size={14} />, run: () => playOn(shuffled(underFolder(videosOf(s), rel))) },
+    ];
+    // toddler mode: playing, queueing and playlists; nothing that moves, renames or deletes
+    if (toddler) return [...items, ...queueItems(underFolder(videosOf(s), rel)), { sep: true }, ...addManyItems(underFolder(videosOf(s), rel), rel ? (rel.split("/").pop() ?? s) : s)];
+    items.push(...queueItems(underFolder(videosOf(s), rel)), { sep: true }, ...addManyItems(underFolder(videosOf(s), rel), rel ? (rel.split("/").pop() ?? s) : s), { sep: true });
     {
       // where this shelf or show folder really is on disk (a watched folder knows its own place)
       const w = (lib?.folders ?? []).find((f) => f.name === s);
@@ -445,7 +517,10 @@ export function TheaterApp() {
   /** A shelf's own menu (in the sidebar): play it, gather it, add it to another shelf, rename it, or stop watching. */
   const shelfMenu = (s: string): MenuItem[] => {
     const items = showMenu(s, "");
-    if (toddler) return items;
+    if (toddler)
+      return mayMove(s) && shelves.includes(s)
+        ? [...items, { sep: true }, { label: "Rename shelf…", icon: <Pencil size={14} />, run: () => void askText("Rename the shelf", s, { yes: "Rename" }).then((n) => n?.trim() && n.trim() !== s && void theaterApi.renameShelf(s, n.trim()).then((r) => (refreshLibrary(), shelf === s && go(r.shelf)), fail)) }]
+        : items;
     const w = (lib?.folders ?? []).find((f) => f.name === s);
     if (w && lib?.canAddFolders)
       items.push({ sep: true }, {
@@ -543,8 +618,10 @@ export function TheaterApp() {
     }
   };
 
+  const kidTarget = kidShelves.has(target) ? target : "";
   const take = async (files: File[]) => {
-    const n = await backUp(files, target);
+    if (toddler && !(kr.upload && kidTarget)) return desk().say(kr.upload ? "Pick one of your shelves first (🧸), then add videos to it." : "Adding videos isn't turned on in toddler mode.");
+    const n = await backUp(files, toddler ? kidTarget : target);
     if (!n) desk().say("Those aren't videos the Theatre keeps (mp4, mov, webm, mkv…).");
   };
 
@@ -571,7 +648,7 @@ export function TheaterApp() {
     const first = known.get(ids[0]);
     desk().say(`${ids.length === 1 ? (first?.name ?? "It") : `${ids.length} videos`} ${where === "next" ? "up next" : where === "last" ? "at the end of what plays" : "after this season"}.`);
   };
-  const queueItems = (vs: Video[]): MenuItem[] => QUEUE_WHERE.map((w) => ({ label: WHERE_LABEL[w].replace("album", "season"), disabled: !vs.length, run: () => queueVideos(vs, w) }));
+  const queueItems = (vs: Video[]): MenuItem[] => (toddler && !kr.queue ? [] : QUEUE_WHERE).map((w) => ({ label: WHERE_LABEL[w].replace("album", "season"), disabled: !vs.length, run: () => queueVideos(vs, w) }));
   // queued from outside (a tool, a ferry window, a jetty), by id
   const queueRef = useRef(queueVideos);
   queueRef.current = queueVideos;
@@ -606,8 +683,8 @@ export function TheaterApp() {
   const side = (
     <SideCtx.Provider value={{ shelf, where, virtual, go, openSecs, toggleSec }}>
     <nav className="side theater-side" aria-label="Shelves">
-      <Item id={ALL} label="All videos" icon={<Film size={14} />} n={lib?.videos.length} />
-      <Item id={FAVS} label="Favourites" icon={<Star size={14} />} n={(lib?.videos ?? []).filter((v) => v.fav).length} />
+      <Item id={ALL} label="All videos" icon={<Film size={14} />} n={lib?.videos.length} menu={() => listMenu(lib?.videos ?? [], "All videos")} />
+      <Item id={FAVS} label="Favourites" icon={<Star size={14} />} n={(lib?.videos ?? []).filter((v) => v.fav).length} menu={() => listMenu((lib?.videos ?? []).filter((v) => v.fav), "Favourites")} />
       <Item id={JF} label="Jellyfin" icon={<Tv size={14} />} />
       <Sec k="kinds" title="Kinds">
         {KINDS.map(({ id, label }) => {
@@ -616,27 +693,43 @@ export function TheaterApp() {
           const top = id === "movie" || id === "series" ? inFolder(vs, "").folders : [];
           return top.length ? (
             <Sec key={id} k={`kind:${id}`} title={`${label} · ${vs.length}`} icon={KIND_ICON[id]} depth={1}>
-              <Item id={KIND + id} label={`All ${label.toLowerCase()}`} depth={2} n={vs.length} />
+              <Item id={KIND + id} label={`All ${label.toLowerCase()}`} depth={2} n={vs.length} menu={() => listMenu(vs, `All ${label.toLowerCase()}`)} />
               {top.slice(0, 300).map((f) => (
-                <Item key={f.rel} id={KIND + id} rel={f.rel} label={f.name} depth={2} n={f.videos.length} />
+                <Item key={f.rel} id={KIND + id} rel={f.rel} label={f.name} depth={2} n={f.videos.length} menu={() => listMenu(f.videos, f.name)} />
               ))}
             </Sec>
           ) : (
-            <Item key={id} id={KIND + id} label={label} icon={KIND_ICON[id]} n={vs.length} depth={1} />
+            <Item key={id} id={KIND + id} label={label} icon={KIND_ICON[id]} n={vs.length} depth={1} menu={() => listMenu(vs, label)} />
           );
         })}
         {sorted.shared.length ? (
           <Sec k="kind:shared" title={`Shared to the server · ${sorted.shared.length}`} icon={<MonitorSmartphone size={14} />} depth={1}>
-            <Item id={SHARED} label="Everything shared" depth={2} n={sorted.shared.length} />
+            <Item id={SHARED} label="Everything shared" depth={2} n={sorted.shared.length} menu={() => listMenu(sorted.shared, "Everything shared")} />
             {inFolder(sorted.shared, "").folders.map((f) => (
-              <Item key={f.rel} id={SHARED} rel={f.rel} label={f.name} depth={2} n={f.videos.length} />
+              <Item key={f.rel} id={SHARED} rel={f.rel} label={f.name} depth={2} n={f.videos.length} menu={() => listMenu(f.videos, f.name)} />
             ))}
           </Sec>
         ) : null}
       </Sec>
       <Sec k="collections" title="Collections" add={{ label: "A new collection", run: newCollection }}>
         {collections.map((c) => (
-          <Item key={c.id} id={COL + c.id} label={`${c.kids ? "🧸 " : ""}${c.name}`} icon={<Library size={14} />} n={c.items.length} depth={1} />
+          <Item
+            key={c.id}
+            id={COL + c.id}
+            label={`${c.kids ? "🧸 " : ""}${c.name}`}
+            icon={<Library size={14} />}
+            n={c.items.length}
+            depth={1}
+            menu={() =>
+              listMenu(
+                c.items.flatMap((key) => {
+                  const at = key.indexOf("/");
+                  return underFolder(videosOf(at < 0 ? key : key.slice(0, at)), at < 0 ? "" : key.slice(at + 1));
+                }),
+                c.name,
+              )
+            }
+          />
         ))}
         {collections.length ? null : <p className="faint small theater-side-note">Shows gathered under a name, like Kids.</p>}
       </Sec>
@@ -656,7 +749,23 @@ export function TheaterApp() {
         }}
       >
         {playlists.map((p) => (
-          <Item key={p.id} id={LIST + p.id} label={p.name} icon={<ListMusic size={14} />} n={p.items.length} depth={1} />
+          <Item
+            key={p.id}
+            id={LIST + p.id}
+            label={p.kids ? `🧸 ${p.name}` : p.name}
+            icon={<ListMusic size={14} />}
+            n={p.items.length}
+            depth={1}
+            menu={() => {
+              const byId = new Map((lib?.videos ?? []).map((v) => [v.id, v]));
+              const vs = p.items.map((id) => byId.get(id)).filter((v): v is Video => Boolean(v));
+              return [
+                { label: "Play from the start", icon: <Play size={14} />, disabled: !vs.length, run: () => playOn(vs) },
+                { label: "Shuffle", icon: <Shuffle size={14} />, disabled: !vs.length, run: () => playOn(shuffled(vs)) },
+                ...(toddler ? [] : [{ sep: true } as MenuItem, ...queueItems(vs)]),
+              ];
+            }}
+          />
         ))}
       </Sec>
       <Sec
@@ -693,7 +802,7 @@ export function TheaterApp() {
       {devices.length ? (
         <Sec k="devices" title="Other devices" icon={<MonitorSmartphone size={14} />}>
           {devices.map((d) => (
-            <Item key={d.path} id={DEV + d.path} label={d.name} icon={<Smartphone size={14} />} depth={1} />
+            <Item key={d.path} id={DEV + d.path} label={d.name} icon={<Smartphone size={14} />} depth={1} menu={() => deviceMenu(d)} />
           ))}
         </Sec>
       ) : null}
@@ -768,6 +877,68 @@ export function TheaterApp() {
               ▦ {c.name}
             </button>
           ))}
+          {[...kidShelves].map((k) => (
+            <button key={`shelf:${k}`} role="tab" aria-selected={shelf === k} className={`chip${shelf === k ? " focus" : ""}`} onClick={() => go(k)}>
+              🧸 {k}
+            </button>
+          ))}
+          {playlists.filter((p) => p.kids).map((p) => (
+            <button key={`list:${p.id}`} role="tab" aria-selected={shelf === LIST + p.id} className={`chip${shelf === LIST + p.id ? " focus" : ""}`} onClick={() => go(LIST + p.id)}>
+              🧸 ♪ {p.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {toddler && (kr.upload || kr.ownShelves) ? (
+        // what toddler mode lets them do with their own things: make a shelf, add videos to it
+        <div className="theater-top">
+          {kr.ownShelves ? (
+            <button
+              className="btn"
+              onClick={() =>
+                void askText("A new shelf", "", { body: "A place for your own videos.", placeholder: "My videos", yes: "Make it" }).then(async (name) => {
+                  if (!name?.trim()) return;
+                  try {
+                    const r = await theaterApi.shelf(name.trim());
+                    await refreshLibrary();
+                    await chooseTarget(r.shelf);
+                    go(r.shelf);
+                  } catch (e) {
+                    desk().say(e instanceof Error ? e.message : String(e));
+                  }
+                })
+              }
+            >
+              <FolderPlus size={15} /> New shelf
+            </button>
+          ) : null}
+          {kr.upload ? (
+            <>
+              <select className="input" value={kidTarget} onChange={(e) => void chooseTarget(e.target.value)} aria-label="Which of your shelves">
+                <option value="">Which shelf?</option>
+                {[...kidShelves].map((k) => (
+                  <option key={k} value={k}>
+                    🧸 {k}
+                  </option>
+                ))}
+              </select>
+              <button className="btn primary" disabled={!kidTarget} onClick={() => pick.current?.click()}>
+                <Upload size={15} /> Add my videos
+              </button>
+              <input
+                ref={pick}
+                type="file"
+                accept="video/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  const f = [...(e.target.files ?? [])];
+                  e.target.value = "";
+                  if (f.length) void take(f);
+                }}
+              />
+            </>
+          ) : null}
         </div>
       ) : null}
 
@@ -990,7 +1161,7 @@ export function TheaterApp() {
             {here.folders.length ? (
               <div className="theater-grid">
                 {here.folders.map((f) => (
-                  <FolderTile key={f.rel} name={f.name} videos={f.videos} onOpen={() => open(shelf, f.rel)} menu={() => (virtual ? [{ label: "Play from the start", icon: <Play size={14} />, run: () => playOn(underFolder(shown, f.rel)) }, ...(toddler ? [] : queueItems(underFolder(shown, f.rel)))] : showMenu(shelf, f.rel))} />
+                  <FolderTile key={f.rel} name={f.name} videos={f.videos} onOpen={() => open(shelf, f.rel)} menu={() => (virtual ? listMenu(underFolder(shown, f.rel), f.name) : showMenu(shelf, f.rel))} />
                 ))}
               </div>
             ) : null}
@@ -1002,7 +1173,7 @@ export function TheaterApp() {
                     v={v}
                     // on from this one: through the rest of the show (its seasons in order), or what's loose here
                     onPlay={() => playOn(where ? underFolder(shown, where.split("/")[0]) : here.here, v)}
-                    menu={() => (toddler ? [] : [...queueItems([v]), { sep: true }, ...addToPlaylistItems(v, playlists), ...videoShelfItems(v), ...videoProps(v)])}
+                    menu={() => (toddler ? [...queueItems([v]), { sep: true }, ...plItems(v), ...videoShelfItems(v)] : [...queueItems([v]), { sep: true }, ...addToPlaylistItems(v, playlists), ...videoShelfItems(v), ...videoProps(v)])}
                   />
                 ))}
               </div>
@@ -1019,7 +1190,7 @@ export function TheaterApp() {
                   v={v}
                   onPlay={() => (setOrder(null), setPlaying(v.id))}
                   menu={() => {
-                    if (toddler) return [];
+                    if (toddler) return [...queueItems([v]), { sep: true } as MenuItem, ...plItems(v), ...videoShelfItems(v)];
                     const items = [...queueItems([v]), { sep: true } as MenuItem, ...addToPlaylistItems(v, playlists), ...videoShelfItems(v), ...videoProps(v)];
                     if (!playlist || q) return items;
                     // inside a playlist: its order, and leaving it
@@ -1054,7 +1225,10 @@ export function TheaterApp() {
           repeat={Boolean(playlist) && repeat}
           playlists={playlists}
           toddler={toddler}
-          shelves={shelves}
+          mayPlaylist={!toddler || kr.playlists}
+          mayMove={mayMove(current.shelf)}
+          mayRemove={mayRemove(current.shelf)}
+          shelves={toddler ? [...kidShelves] : shelves}
           onPick={(id) => setPlaying(id)}
           onClose={() => setPlaying(null)}
         />
@@ -1155,6 +1329,9 @@ function Player({
   repeat,
   playlists,
   toddler,
+  mayPlaylist,
+  mayMove,
+  mayRemove,
   shelves,
   onPick,
   onClose,
@@ -1164,6 +1341,10 @@ function Player({
   repeat: boolean;
   playlists: Playlist[];
   toddler: boolean;
+  /** what toddler mode allows for this video (always true outside it) */
+  mayPlaylist: boolean;
+  mayMove: boolean;
+  mayRemove: boolean;
   shelves: string[];
   onPick: (id: string) => void;
   onClose: () => void;
@@ -1342,10 +1523,10 @@ function Player({
       return [
         { label: "Open on YouTube", icon: <ExternalLink size={14} />, run: () => void window.open(v.path, "_blank", "noopener") },
         { label: "Copy the link", icon: <Copy size={14} />, run: () => void copyText(v.path) },
+        ...(mayPlaylist ? addToPlaylistItems(v, playlists) : []),
         ...(toddler
           ? []
           : [
-              ...addToPlaylistItems(v, playlists),
               { heading: "Move to shelf" } as MenuItem,
               ...["", ...shelves].filter((s) => s !== v.shelf).map((s): MenuItem => ({ label: s || "Videos (no shelf)", icon: <FolderInput size={14} />, run: () => void theaterApi.move(v.path, s).then(() => (desk().say(`Moved to ${s || "Videos"}.`), refreshLibrary()), said) })),
               { sep: true } as MenuItem,
@@ -1353,7 +1534,8 @@ function Player({
             ]),
       ];
     const items: MenuItem[] = [{ label: "Save a copy to this device", icon: <Download size={14} />, run: () => downloadToDevice(v.path) }, ...(v.device ? [] : placeItems({ abs: v.path, title: v.name }))];
-    if (toddler || v.device) return items;
+    if (v.device) return items;
+    if (toddler && !mayMove && !mayRemove) return [...items, ...(mayPlaylist ? addToPlaylistItems(v, playlists) : [])];
     // a watched folder's video stays as it is there: no renaming, moving or deleting from here
     if (v.watched) return [...items, ...addToPlaylistItems(v, playlists)];
     const act = (fn: () => Promise<unknown>, said: string) => async () => {
@@ -1367,8 +1549,8 @@ function Player({
     };
     return [
       ...items,
-      ...addToPlaylistItems(v, playlists),
-      { sep: true },
+      ...(mayPlaylist ? addToPlaylistItems(v, playlists) : []),
+      ...(mayMove ? [{ sep: true } as MenuItem,
       {
         label: "Rename…",
         icon: <Pencil size={14} />,
@@ -1377,11 +1559,12 @@ function Player({
           if (name?.trim() && name.trim() !== v.name) void act(() => fileApi.rename(v.path, `${name.trim()}.${v.ext}`), `Renamed to ${name.trim()}.`)();
         },
       },
-      { heading: "Move to shelf" },
-      ...["", ...shelves]
+      { heading: "Move to shelf" } as MenuItem,
+      ...(toddler ? shelves : ["", ...shelves])
         .filter((s) => s !== v.shelf)
         .map((s): MenuItem => ({ label: s || "Videos (no shelf)", icon: <FolderInput size={14} />, run: () => void act(() => theaterApi.move(v.path, s), `Moved to ${s || "Videos"}.`)() })),
-      { sep: true },
+      ] : []),
+      ...(mayRemove ? [{ sep: true } as MenuItem,
       {
         label: "Move to the trash",
         icon: <Trash2 size={14} />,
@@ -1390,7 +1573,7 @@ function Player({
           onClose();
           void act(() => fileApi.trash(v.path), `${v.name} went to the trash (Explorer › Trash puts it back).`)();
         },
-      },
+      } as MenuItem] : []),
     ];
   };
 

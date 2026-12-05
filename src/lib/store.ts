@@ -12,6 +12,7 @@ import { MAX_IN_ROOM, type Message, type Source } from "./room.ts";
 import { VOICE_DEFAULT, type VoicePrefs } from "./voice.ts";
 import { VOICE_ENGINES_DEFAULT, type VoiceEnginePrefs } from "./voiceEngines.ts";
 import type { Sealed } from "./secure.ts";
+import type { SavedLook } from "./kidLook.ts";
 import { noticesFrom, pythonFrom, type Via } from "./outbound.ts";
 import { MUSIC_DEFAULT, type MusicPrefs } from "./musicPrefs.ts";
 import { MEDIA_DEFAULT, type MediaPrefs } from "./mediaPrefs.ts";
@@ -31,6 +32,7 @@ export type AppId =
   | "pads"
   | "luanti"
   | "visualizer"
+  | "letters"
   | "create"
   | "browser"
   | "vector"
@@ -52,6 +54,7 @@ export const APPS: { id: AppId; title: string; hint: string }[] = [
   { id: "music", title: "Music", hint: "Your music, internet radio and visualizers" },
   { id: "theater", title: "Theatre", hint: "Your videos, kept on the desktop: back them up from phones and watch them anywhere" },
   { id: "visualizer", title: "Visualizer", hint: "The music's visualizer in its own window" },
+  { id: "letters", title: "Symbol Land Animation Studio", hint: "Paint characters in layers, animate them, and watch them live in a playroom" },
   { id: "vector", title: "Vector", hint: "Your Vector messenger: chats, Communities and Mini Apps" },
   { id: "browser", title: "Browser", hint: "Web pages in tabs, with a reader view" },
   { id: "create", title: "Create", hint: "Pictures and PDFs: a gallery, a painter, and GIMP and other apps to open them in" },
@@ -72,8 +75,30 @@ export const APPS: { id: AppId; title: string; hint: string }[] = [
 
 /** Toddler mode: the fun things (making and watching media, games, notes, Hangout) with every AI feature off.
  *  The adult passcode turns it off again. Classic is AI too, so it waits as well. */
-export const TODDLER_APPS: string[] = ["notes", "music", "theater", "visualizer", "create", "games", "welcome", "hangout"];
+export const TODDLER_APPS: string[] = ["notes", "music", "theater", "visualizer", "create", "games", "welcome", "hangout", "letters"];
 export const inToddler = (id: string) => TODDLER_APPS.includes(id);
+
+/** What toddler mode allows, one switch each (set by a grown-up in Settings → Adult shelf; shared by every device).
+ *  What's left out here is what it has always done. Making, moving, renaming and deleting reach only what was made in
+ *  toddler mode (🧸 shelves and playlists), never the grown-ups' own. */
+export type KidRules = {
+  /** queue videos to play next or last */ queue: boolean;
+  /** build playlists (marked 🧸) */ playlists: boolean;
+  /** have shelves of their own (marked 🧸) */ ownShelves: boolean;
+  /** put their own videos on the desktop (onto their own shelves) */ upload: boolean;
+  /** move and rename what they made */ organise: boolean;
+  /** delete what they made */ remove: boolean;
+};
+export const KID_RULE_DEFAULTS: KidRules = { queue: true, playlists: true, ownShelves: false, upload: false, organise: false, remove: false };
+export const KID_RULE_LABELS: Record<keyof KidRules, [string, string]> = {
+  queue: ["Queue videos", "Play next and add to the end of what plays."],
+  playlists: ["Make playlists", "Marked 🧸, so a grown-up can tell they're theirs."],
+  ownShelves: ["Have shelves of their own", "Marked 🧸. Their videos and playlists live on these, apart from yours."],
+  upload: ["Add their own videos", "From the device they're on, onto one of their own shelves."],
+  organise: ["Move and rename what they made", "Only 🧸 shelves and videos on them; yours stay as they are."],
+  remove: ["Delete what they made", "Only 🧸 things. Videos go to the trash, where Explorer can put them back."],
+};
+export const kidRules = (): KidRules => ({ ...KID_RULE_DEFAULTS, ...(desk().kidRules ?? {}) });
 
 export type Win = { open: boolean; min: boolean; max: boolean; x: number; y: number; w: number; h: number; z: number };
 
@@ -464,6 +489,7 @@ export type DockPrefs = {
   notesAdded?: boolean;
   musicAdded?: boolean;
   createAdded?: boolean;
+  lettersAdded?: boolean;
   browserAdded?: boolean;
   vectorAdded?: boolean;
   explorerAdded?: boolean;
@@ -475,7 +501,7 @@ export const DOCK_DEFAULT: DockPrefs = {
   autoHide: false,
   size: 46,
   labels: false,
-  items: ["room", "presence", "cast", "|", "notes", "music", "files", "journal", "terminal", "games", "studio", "|", "connections", "sentry", "keys", "settings", "|", "hangout", "classic"],
+  items: ["room", "presence", "cast", "|", "notes", "music", "files", "journal", "terminal", "games", "letters", "studio", "|", "connections", "sentry", "keys", "settings", "|", "hangout", "classic"],
 };
 
 export type LibView = "grid" | "covers" | "list" | "compact";
@@ -585,6 +611,11 @@ export type State = {
   studioPkg: string;
   /** Toddler mode (kept across restarts until the passcode turns it off). */
   toddler: boolean;
+  /** What toddler mode allows beyond its defaults (shared, so every device follows the same rules). */
+  kidRules: Partial<KidRules>;
+  /** This device's looks: the grown-ups' one put by while toddler mode is on, and toddler mode's own (kidLook.ts). */
+  hostLook: SavedLook;
+  kidLook: SavedLook;
 
   // memory only (not saved)
   session: string | null;
@@ -628,7 +659,11 @@ function withNotes(d: DockPrefs): DockPrefs {
     const at = items.indexOf("music");
     items.splice(at < 0 ? items.length : at + 1, 0, "theater");
   }
-  return { ...d, items, notesAdded: true, musicAdded: true, createAdded: true, browserAdded: true, vectorAdded: true, explorerAdded: true, theaterAdded: true };
+  if (!items.includes("letters") && !d.lettersAdded) {
+    const at = items.indexOf("games");
+    items.splice(at < 0 ? items.length : at + 1, 0, "letters");
+  }
+  return { ...d, items, lettersAdded: true, notesAdded: true, musicAdded: true, createAdded: true, browserAdded: true, vectorAdded: true, explorerAdded: true, theaterAdded: true };
 }
 
 export function defaultWins(): Record<AppId, Win> {
@@ -651,6 +686,7 @@ export function defaultWins(): Record<AppId, Win> {
     music: W(150, 40, Math.min(960, vw - 40), Math.min(620, vh - 10)),
     theater: W(170, 50, Math.min(980, vw - 40), Math.min(660, vh - 10)),
     visualizer: W(220, 60, Math.min(720, vw - 40), Math.min(440, vh - 10)),
+    letters: W(90, 24, Math.min(1100, vw - 40), Math.min(760, vh - 10)),
     create: W(100, 30, Math.min(1120, vw - 40), Math.min(720, vh - 10)),
     browser: W(80, 24, Math.min(1180, vw - 40), Math.min(760, vh - 10)),
     vector: W(140, 40, Math.min(980, vw - 40), Math.min(680, vh - 10)),
@@ -794,6 +830,9 @@ const INITIAL: State = {
   appPrefs: {},
   studioPkg: "",
   toddler: false,
+  kidRules: {},
+  hostLook: null,
+  kidLook: null,
   session: null,
   adultOpen: false,
   sensorPass: false,

@@ -43,6 +43,7 @@ import { WorldRadio } from "./WorldRadio.tsx";
 import { SongMaker } from "./SongMaker.tsx";
 import { openSongInfo, SongInfoHost } from "../ui/SongInfo.tsx";
 import { placeItems } from "../ui/Properties.tsx";
+import { musicPlaylistItems } from "../lib/playlistMenus.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { askText, askUser } from "../ui/Ask.tsx";
 import { PlayWhereHost, playPicked } from "../ui/PlayWhere.tsx";
@@ -140,8 +141,18 @@ export function MusicApp() {
       { label: prefs.showQueue ? "Hide the queue" : "Show the queue", run: () => setPrefs({ showQueue: !prefs.showQueue }) },
     ];
   };
+  /** An album, an artist or any gathering of songs: the same menu as the Theatre gives a show or a shelf. */
+  const groupMenu = (name: string, tracks: Track[], inOrder = false): MenuItem[] => [
+    { heading: name },
+    { label: "Play", run: () => playPicked(asItems(tracks), 0, inOrder) },
+    { label: "Shuffle", run: () => playPicked(asItems(shuffled(tracks)), 0, true) },
+    ...queueMenu(asItems(tracks)),
+    { sep: true },
+    ...musicPlaylistItems(async () => tracks.filter((t) => !t.src).map((t) => t.id), name),
+  ];
   const trackMenu = (list: Track[], i: number): MenuItem[] => [
     { label: "Play", run: () => playPicked(asItems(list), i) },
+    ...(list.length > 1 ? [{ label: "Shuffle these", run: () => playPicked(asItems(shuffled(list)), 0, true) } as MenuItem] : []),
     ...queueMenu(asItems([list[i]])),
     { sep: true },
     { label: "Copy title and artist", run: () => void copyText(`${list[i].title}${list[i].artist ? ` · ${list[i].artist}` : ""}`) },
@@ -330,7 +341,7 @@ export function MusicApp() {
                   if (!a) return null;
                   return (
                     <div className="album-view">
-                      <div className="album-head" onContextMenu={(e) => openMenu(e, [{ heading: a.name }, { label: "Play", run: () => playPicked(asItems(a.tracks)) }, ...queueMenu(asItems(a.tracks))])}>
+                      <div className="album-head" onContextMenu={(e) => openMenu(e, groupMenu(a.name, a.tracks))}>
                         {a.cover ? <img src={`/api/music/cover?id=${a.cover.id}`} alt="" /> : <div className="no-cover"><Disc3 size={40} /></div>}
                         <div>
                           <h3 style={{ margin: 0 }}>{a.name}</h3>
@@ -356,7 +367,7 @@ export function MusicApp() {
                       className="album"
                       onClick={() => setAlbum(a.key)}
                       onDoubleClick={() => playPicked(asItems(a.tracks))}
-                      onContextMenu={(e) => openMenu(e, [{ heading: a.name }, { label: "Play", run: () => playPicked(asItems(a.tracks)) }, ...queueMenu(asItems(a.tracks)), { sep: true }, { label: "Open", run: () => setAlbum(a.key) }])}
+                      onContextMenu={(e) => openMenu(e, [...groupMenu(a.name, a.tracks), { sep: true }, { label: "Open", run: () => setAlbum(a.key) }])}
                     >
                       {a.cover ? <img src={`/api/music/cover?id=${a.cover.id}`} alt="" loading="lazy" /> : <div className="no-cover"><Disc3 size={34} /></div>}
                       <b>{a.name}</b>
@@ -374,7 +385,7 @@ export function MusicApp() {
                     key={name}
                     className="artist-row"
                     onDoubleClick={() => playPicked(asItems(albumOrder(ts)), 0, true)}
-                    onContextMenu={(e) => openMenu(e, [{ heading: name }, { label: "Play", run: () => playPicked(asItems(albumOrder(ts)), 0, true) }, ...queueMenu(asItems(albumOrder(ts)))])}
+                    onContextMenu={(e) => openMenu(e, groupMenu(name, albumOrder(ts), true))}
                   >
                     <Mic2 size={14} className="faint" /> <b>{name}</b> <span className="faint small">{ts.length} songs</span>
                     <span className="grow" />
@@ -959,7 +970,7 @@ function addToPlaylistItems(t: Track, onMade?: (p: MusicPlaylist) => void): Menu
       (p): MenuItem => ({
         label: p.name,
         checked: p.items.includes(t.id),
-        run: () => changePlaylist(p.id, { items: p.items.includes(t.id) ? p.items.filter((x) => x !== t.id) : [...p.items, t.id] }),
+        run: () => (changePlaylist(p.id, { items: p.items.includes(t.id) ? p.items.filter((x) => x !== t.id) : [...p.items, t.id] }), desk().say(p.items.includes(t.id) ? `Taken off ${p.name}.` : `Added to ${p.name}.`)),
       }),
     ),
     {

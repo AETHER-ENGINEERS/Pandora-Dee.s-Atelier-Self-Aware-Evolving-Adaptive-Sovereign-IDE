@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Symbol Land Animation Studio</title>
+<style>
+  :root { --bg:#1b1530; --panel:#27203f; --line:#3d3360; --ink:#f3efff; --soft:#b7abd8; --a:#bd72f3; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,"Segoe UI",sans-serif; }
+  button,input,select { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:6px 10px; }
+  button { cursor:pointer; } button.on { background:var(--a); border-color:var(--a); color:#fff; }
+  button:disabled { opacity:.4; cursor:default; }
+  input[type=color] { padding:0; width:38px; height:34px; } input[type=range] { padding:0; width:110px; }
+  input[type=file] { display:none; }
+  #app { display:flex; flex-direction:column; height:100%; }
+  .bar { display:flex; gap:6px; align-items:center; padding:6px 8px; background:var(--panel); flex-wrap:wrap; }
+  .grow { flex:1; }
+  .view { flex:1; min-height:0; display:none; } .view.on { display:flex; }
+  #studio { flex-direction:column; }
+  #mid { flex:1; display:flex; min-height:0; }
+  #tools { display:flex; flex-direction:column; gap:5px; padding:6px; background:var(--panel); overflow-y:auto; }
+  #tools button { min-width:74px; }
+  #stage { flex:1; position:relative; overflow:hidden; touch-action:none; background:#120e22; min-width:0; }
+  #paper { position:absolute; left:0; top:0; transform-origin:0 0; background:#fff repeating-conic-gradient(#e8e8ee 0 25%,#fff 0 50%) 0 0/48px 48px; box-shadow:0 6px 30px #0008; }
+  #layers { width:190px; background:var(--panel); padding:6px; overflow-y:auto; display:flex; flex-direction:column; gap:5px; }
+  .layer { display:flex; gap:5px; align-items:center; padding:4px; border:1px solid var(--line); border-radius:9px; cursor:pointer; }
+  .layer.on { border-color:var(--a); background:#3a2c63; }
+  .layer canvas { width:44px; height:44px; background:#fff; border-radius:5px; }
+  .layer button { padding:2px 6px; }
+  #film[hidden] { display:none; }
+  #frames { display:flex; gap:5px; overflow-x:auto; width:100%; padding:2px; }
+  #frames button { padding:2px; flex:none; position:relative; }
+  #frames canvas { width:56px; height:56px; background:#fff; border-radius:6px; display:block; }
+  #frames button span { position:absolute; left:4px; top:1px; font-size:11px; color:#333; }
+  #room { flex-direction:column; }
+  #world { flex:1; position:relative; touch-action:none; min-height:0; }
+  #world canvas { position:absolute; inset:0; width:100%; height:100%; }
+  dialog { background:var(--panel); color:var(--ink); border:1px solid var(--a); border-radius:14px; max-width:min(420px,94vw); }
+  dialog::backdrop { background:#000a; }
+  dialog label { display:block; margin:8px 0 4px; color:var(--soft); }
+  dialog input[type=text], dialog textarea { width:100%; font:inherit; background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:9px; padding:7px; }
+  .acts { display:flex; gap:6px; justify-content:flex-end; margin-top:12px; flex-wrap:wrap; }
+  .meter { height:8px; background:var(--bg); border-radius:5px; overflow:hidden; } .meter i { display:block; height:100%; background:var(--a); }
+  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:var(--a); color:#fff; padding:8px 16px; border-radius:20px; display:none; z-index:9; }
+  #filmacts { display:contents; }
+  .bar[hidden] { display:none; }
+  #layers.shut { display:none; }
+  @media (max-width:700px), (max-height:500px) {
+    .bar { flex-wrap:nowrap; overflow-x:auto; padding:4px 6px; } .bar>* { flex:none; white-space:nowrap; } .bar .grow { display:none; }
+    #mid { flex-direction:column; } #tools { flex-direction:row; overflow-x:auto; order:2; padding:4px; } #tools button { flex:none; min-width:0; }
+    #stage { flex:1; min-height:0; } #layers { order:3; width:100%; flex-direction:row; overflow-x:auto; max-height:104px; } #layers>* { flex:none; } .layer canvas { width:32px; height:32px; }
+    #frames { flex-wrap:nowrap; width:auto; } #frames canvas { width:40px; height:40px; }
+    /* the flipbook: the paper first; its film is two thin rows, and the less used bars step aside */
+    #film { flex-wrap:wrap; overflow:visible; row-gap:3px; } #film>#frames { order:-1; width:100%; overflow-x:auto; } #filmacts { display:flex; gap:5px; overflow-x:auto; width:100%; } #filmacts>* { flex:none; }
+    .flipping #layers:not(.shut) { max-height:80px; } .flipping #studio>.bar:first-child label:nth-child(2) { display:none; }
+    button,select,input[type=text] { padding:4px 8px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <button class="tab on" data-view="studio">✎ Studio</button>
+    <button class="tab" data-view="flip">▤ Flipbook</button>
+    <button class="tab" data-view="room">⌂ Playroom</button>
+    <button class="tab" data-view="parts">🧩 Parts</button>
+    <button class="tab" data-view="anim">🎬 Animate</button>
+    <span class="grow"></span>
+    <span id="studioActs" class="bar" style="padding:0">
+      <button id="undo" title="Undo (Ctrl+Z)">↶</button>
+      <button id="redo" title="Redo (Ctrl+Y)">↷</button>
+      <button id="new">New</button>
+      <button id="open">Bring in a picture</button>
+      <button id="save">Save picture</button>
+      <button id="toRoom" class="on">To the playroom</button>
+    </span>
+  </div>
+
+  <div id="studio" class="view on">
+    <div class="bar">
+      <label>Colour <input type="color" id="color" value="#8a4fd8"></label>
+      <label>Outline <input type="color" id="edge" value="#000000"></label>
+      <label>Size <input type="range" id="size" min="1" max="120" value="14"></label>
+      <label>Steady <input type="range" id="steady" min="0" max="90" value="45"></label>
+      <button id="mirror" title="What you draw on one side appears on the other: good for wings and eyes">⇋ Mirror</button>
+      <button id="fit">Fit</button>
+      <button id="zout" title="Zoom out">－</button><button id="zin" title="Zoom in">＋</button>
+      <button id="showlayers" title="Show or hide the layers">☰ Layers</button>
+    </div>
+    <div class="bar" id="letterBar" hidden>
+      <label>Letter or symbol <input type="text" id="glyph" value="A" style="width:130px"></label>
+      <label>Height <input type="range" id="gsize" min="60" max="1000" value="640"></label>
+      <label>Outline width <input type="range" id="gedge" min="0" max="70" value="28"></label>
+      <span style="color:var(--soft)">Tap the paper to put it there. It gets its own layer.</span>
+    </div>
+    <div id="mid">
+      <div id="tools"></div>
+      <div id="stage"><canvas id="paper" width="1024" height="1024"></canvas></div>
+      <div id="layers"></div>
+    </div>
+    <div class="bar" id="film" hidden>
+      <button id="play">▶ Play</button>
+      <button id="onion" class="on" title="A faint ghost of the frame before, to draw over">👻 Ghost</button>
+      <label>Speed <input type="range" id="fps" min="1" max="16" value="6"></label>
+      <button id="copyframe" title="A new frame that starts as a copy of this one">⧉ Copy frame</button>
+      <button id="newframe">+ Blank frame</button>
+      <button id="delframe" title="Remove this frame">✕ Remove</button>
+      <button id="movie">Save as a video</button>
+      <div id="frames"></div>
+    </div>
+  </div>
+
+  <div id="anim" class="view"><iframe id="animframe" title="Animation Studio" allow="fullscreen" style="border:0;width:100%;height:100%"></iframe></div>
+
+  <div id="parts" class="view"><iframe id="partsframe" title="Part Workshop" style="border:0;width:100%;height:100%"></iframe></div>
+
+  <div id="room" class="view">
+    <div class="bar">
+      <span style="color:var(--soft)">Food:</span>
+      <button class="food on">🍎</button><button class="food">🍪</button><button class="food">🍓</button><button class="food">🍕</button><button class="food">∑</button>
+      <span style="color:var(--soft)">tap the floor to drop it</span>
+      <span class="grow"></span>
+      <select id="allmv" aria-label="How everyone gets about" title="For everyone on the ground (not fliers). One friend can still be changed on their card."><option value="" disabled selected>Everyone moves by…</option><option value="walk">Everyone walking</option><option value="slide">Everyone sliding</option><option value="bounce">Everyone bouncing</option></select>
+      <button id="night">☾ Lights out</button>
+      <button id="bring">Bring in a character picture</button>
+    </div>
+    <div id="world"><canvas id="scene"></canvas></div>
+  </div>
+</div>
+<input type="file" id="file" accept="image/*" multiple>
+<dialog id="who"></dialog>
+<div id="toast"></div>
+
+<script src="/api/letter-studio/letters.js"></script>
+<script src="video.js"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const SIZE = 1024;
+const say = (t) => { const el = $("#toast"); el.textContent = t; el.style.display = "block"; clearTimeout(say.t); say.t = setTimeout(() => (el.style.display = "none"), 2600); };
+const make = (w = SIZE, h = SIZE) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("That picture couldn't be read.")); i.src = src; });
+
+/* ---------- keeping things (in this browser) ---------- */
+const db = new Promise((ok) => { try { const r = indexedDB.open("letter-studio", 1); r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch { ok(null); } });
+const keep = async (k, v) => { const d = await db; if (d) d.transaction("k", "readwrite").objectStore("k").put(v, k); };
+const fetchKept = async (k) => { const d = await db; if (!d) return; return new Promise((ok) => { const r = d.transaction("k").objectStore("k").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); }); };
+
+/* ---------- layers ---------- */
+let layers = [], active = 0, undos = [], redos = [], tool = "brush", mirror = false, nth = 0;
+const paper = $("#paper"), pg = paper.getContext("2d");
+const layer = (name) => { const c = make(); return { name: name || "Layer " + ++nth, c, g: c.getContext("2d", { willReadFrequently: true }), show: true }; };
+const cur = () => layers[active];
+function draw(extra) {
+  pg.clearRect(0, 0, SIZE, SIZE);
+  if (flipping && ghost && fi > 0) { pg.globalAlpha = .28; pg.drawImage(flatOf(frames[fi - 1].layers), 0, 0); pg.globalAlpha = 1; }
+  layers.forEach((l, i) => { if (l.show) pg.drawImage(l.c, 0, 0); if (extra && i === active) extra(pg); });
+}
+const flatOf = (list) => { const c = make(), g = c.getContext("2d", { willReadFrequently: true }); list.forEach((l) => l.show && g.drawImage(l.c, 0, 0)); return c; };
+const flat = () => flatOf(layers);
+const snapPixels = () => ({ l: cur(), px: cur().g.getImageData(0, 0, SIZE, SIZE) });
+const snapList = () => ({ list: layers.slice(), active });
+function push(s) { undos.push(s); if (undos.length > 24) undos.shift(); redos = []; buttons(); }
+function step(from, to) {
+  const s = from.pop(); if (!s) return;
+  if (s.list) { to.push(snapList()); layers = s.list.slice(); active = Math.min(s.active, layers.length - 1); }
+  else { to.push({ l: s.l, px: s.l.g.getImageData(0, 0, SIZE, SIZE) }); s.l.g.putImageData(s.px, 0, 0); }
+  changed();
+}
+const buttons = () => { $("#undo").disabled = !undos.length; $("#redo").disabled = !redos.length; };
+function changed() { stash(); draw(); panel(); buttons(); strip(); clearTimeout(changed.t); changed.t = setTimeout(autosave, 900); }
+const autosave = () => { stash(); keep("film", { fps: +$("#fps").value, frames: frames.map((f) => f.layers.map((l) => ({ name: l.name, show: l.show, src: l.c.toDataURL() }))) }); };
+
+/* ---------- the flipbook: each frame is its own stack of layers, with its own undo ---------- */
+let frames = [], fi = 0, flipping = false, ghost = true, playing = 0;
+const stash = () => frames[fi] && Object.assign(frames[fi], { layers, active, undos, redos });
+const frame = (list) => ({ layers: list, active: list.length - 1, undos: [], redos: [] });
+function open_(i) { fi = Math.max(0, Math.min(i, frames.length - 1)); ({ layers, active, undos, redos } = frames[fi]); changed(); }
+const copyOf = (list) => list.map((l) => { const n = layer(l.name); n.show = l.show; n.g.drawImage(l.c, 0, 0); return n; });
+function addFrame(list) { stop(); stash(); frames.splice(fi + 1, 0, frame(list)); open_(fi + 1); }
+function strip() {
+  if (!flipping) return;
+  const box = $("#frames"); box.textContent = "";
+  frames.forEach((f, i) => { const b = document.createElement("button"); b.className = i === fi ? "on" : ""; const c = make(112, 112); c.getContext("2d").drawImage(flatOf(i === fi ? layers : f.layers), 0, 0, 112, 112); const n = document.createElement("span"); n.textContent = i + 1; b.append(c, n); b.onclick = () => { stop(); stash(); open_(i); }; box.append(b); });
+  $("#delframe").disabled = frames.length < 2;
+}
+function stop() { if (!playing) return; clearInterval(playing); playing = 0; $("#play").textContent = "▶ Play"; draw(); }
+function play() {
+  if (playing) return stop();
+  stash(); const shots = frames.map((f) => flatOf(f.layers)); let i = 0;
+  playing = setInterval(() => { pg.clearRect(0, 0, SIZE, SIZE); pg.drawImage(shots[i++ % shots.length], 0, 0); }, 1000 / +$("#fps").value);
+  $("#play").textContent = "■ Stop";
+}
+$("#play").onclick = play;
+$("#onion").onclick = (e) => { ghost = !ghost; e.target.classList.toggle("on", ghost); draw(); };
+$("#fps").onchange = () => { autosave(); if (playing) { stop(); play(); } };
+$("#copyframe").onclick = () => addFrame(copyOf(layers));
+$("#newframe").onclick = () => addFrame([layer()]);
+$("#delframe").onclick = async () => { if (frames.length < 2 || !(await askYes("Remove frame " + (fi + 1) + "?", "It can't be undone.", "Remove it"))) return; stop(); frames.splice(fi, 1); open_(fi - 1); };
+$("#movie").before(StudioVideo.chooser());
+$("#movie").onclick = async () => {
+  if (!window.MediaRecorder || !paper.captureStream) return say("This browser can't save videos.");
+  stop(); stash(); const shots = frames.map((f) => flatOf(f.layers)), fps = +$("#fps").value;
+  const c = make(720, 720), g = c.getContext("2d"), show1 = (i) => { g.fillStyle = "#fff"; g.fillRect(0, 0, 720, 720); g.drawImage(shots[i % shots.length], 0, 0, 720, 720); };
+  show1(0);
+  const rec = StudioVideo.recorder(c.captureStream(30)), parts = [];
+  rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+  rec.onstop = async () => { const blob = new Blob(parts, { type: rec.mimeType }), name = "Flipbook " + StudioVideo.stamp(); say("Saving to the desktop…"); StudioVideo.tell(await StudioVideo.keep(blob, name), name); };
+  // at least four seconds, in whole turns
+  const total = shots.length * Math.max(1, Math.ceil((4 * fps) / shots.length)); let i = 0;
+  say("Making the video… " + Math.round(total / fps) + " seconds"); rec.start();
+  const t = setInterval(() => { if (++i >= total) { clearInterval(t); rec.stop(); } else show1(i); }, 1000 / fps);
+};
+
+function addLayer(name) { push(snapList()); layers.splice(active + 1, 0, layer(name)); active = Math.min(active + 1, layers.length - 1); changed(); return cur(); }
+function panel() {
+  const box = $("#layers"); box.textContent = "";
+  const add = document.createElement("button"); add.textContent = "+ New layer"; add.onclick = () => addLayer(); box.append(add);
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const l = layers[i], row = document.createElement("div"); row.className = "layer" + (i === active ? " on" : "");
+    const th = make(88, 88); th.getContext("2d").drawImage(l.c, 0, 0, 88, 88);
+    const col = document.createElement("div"); col.className = "grow"; col.style.minWidth = "0";
+    const nm = document.createElement("div"); nm.textContent = l.name; nm.style.cssText = "overflow:hidden;white-space:nowrap;text-overflow:ellipsis";
+    const acts = document.createElement("div");
+    const b = (t, title, fn, off) => { const x = document.createElement("button"); x.textContent = t; x.title = title; x.disabled = !!off; x.onclick = (e) => { e.stopPropagation(); fn(); }; acts.append(x); };
+    b(l.show ? "👁" : "—", "Show or hide", () => { l.show = !l.show; changed(); });
+    b("↑", "Move up", () => { push(snapList()); layers.splice(i, 1); layers.splice(i + 1, 0, l); active = i + 1; changed(); }, i === layers.length - 1);
+    b("✕", "Remove (undo brings it back)", () => { push(snapList()); layers.splice(i, 1); active = Math.max(0, Math.min(active, layers.length - 1)); changed(); }, layers.length < 2);
+    col.append(nm, acts); row.append(th, col); row.onclick = () => { active = i; panel(); }; box.append(row);
+  }
+}
+
+/* ---------- tools ---------- */
+const TOOLS = [["brush", "🖌 Brush"], ["erase", "◻ Eraser"], ["fill", "🪣 Fill"], ["eye", "◉ Circle"], ["line", "╱ Line"], ["letter", "Æ Letter"], ["move", "✥ Move"], ["pick", "💧 Pick"], ["hand", "✋ Look"]];
+function setTool(t) { tool = t; for (const b of $("#tools").children) b.classList.toggle("on", b.dataset.t === t); $("#letterBar").hidden = t !== "letter"; fitSoon(); }
+for (const [t, label] of TOOLS) { const b = document.createElement("button"); b.textContent = label; b.dataset.t = t; b.onclick = () => setTool(t); $("#tools").append(b); }
+
+const view = { x: 0, y: 0, s: .5 };
+const place = () => (paper.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`);
+function fit() { const r = $("#stage").getBoundingClientRect(); if (!r.width) return; view.s = Math.min(r.width, r.height) / SIZE * .95; view.x = (r.width - SIZE * view.s) / 2; view.y = (r.height - SIZE * view.s) / 2; place(); }
+const fitSoon = () => requestAnimationFrame(fit);
+function zoomAt(px, py, k) { const s = Math.max(.1, Math.min(8, view.s * k)); view.x = px - (px - view.x) * (s / view.s); view.y = py - (py - view.y) * (s / view.s); view.s = s; place(); }
+
+const style = (g) => { g.lineCap = g.lineJoin = "round"; g.lineWidth = +$("#size").value; g.strokeStyle = g.fillStyle = $("#color").value; g.globalCompositeOperation = tool === "erase" ? "destination-out" : "source-over"; };
+function twice(g, fn) { fn(g); if (mirror) { g.save(); g.translate(SIZE, 0); g.scale(-1, 1); fn(g); g.restore(); } }
+function seg(a, b) { const g = cur().g; g.save(); style(g); twice(g, (h) => { h.beginPath(); h.moveTo(a.x, a.y); h.lineTo(b.x + .01, b.y); h.stroke(); }); g.restore(); }
+
+function flood(x, y) {
+  x |= 0; y |= 0; if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return;
+  const seen = flat().getContext("2d").getImageData(0, 0, SIZE, SIZE).data, out = new Uint8Array(SIZE * SIZE), mask = new Uint8Array(SIZE * SIZE);
+  const o = (y * SIZE + x) * 4, base = [seen[o], seen[o + 1], seen[o + 2], seen[o + 3]];
+  const same = (i) => Math.abs(seen[i * 4] - base[0]) + Math.abs(seen[i * 4 + 1] - base[1]) + Math.abs(seen[i * 4 + 2] - base[2]) + Math.abs(seen[i * 4 + 3] - base[3]) < 120;
+  const todo = [y * SIZE + x]; out[todo[0]] = 1;
+  while (todo.length) {
+    const i = todo.pop(); if (!same(i)) continue; mask[i] = 1;
+    const px = i % SIZE;
+    for (const n of [px > 0 ? i - 1 : -1, px < SIZE - 1 ? i + 1 : -1, i - SIZE, i + SIZE]) if (n >= 0 && n < SIZE * SIZE && !out[n]) { out[n] = 1; todo.push(n); }
+  }
+  const n = parseInt($("#color").value.slice(1), 16), px = cur().g.getImageData(0, 0, SIZE, SIZE), d = px.data;
+  for (let i = 0; i < SIZE * SIZE; i++) {
+    // grow by one pixel so no pale seam is left against the outline
+    if (!(mask[i] || mask[i - 1] || mask[i + 1] || mask[i - SIZE] || mask[i + SIZE])) continue;
+    if (!mask[i] && d[i * 4 + 3] > 200) continue;
+    d[i * 4] = n >> 16; d[i * 4 + 1] = (n >> 8) & 255; d[i * 4 + 2] = n & 255; d[i * 4 + 3] = 255;
+  }
+  cur().g.putImageData(px, 0, 0);
+}
+
+function putLetter(x, y) {
+  const text = $("#glyph").value.trim(); if (!text) return say("Type a letter or symbol first.");
+  const l = addLayer(text.slice(0, 12)), g = l.g, h = +$("#gsize").value;
+  g.font = `bold ${h}px Roboto, "Noto Sans", "Segoe UI", "Segoe UI Symbol", sans-serif`;
+  g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+  const w = +$("#gedge").value;
+  if (w) { g.lineWidth = w; g.strokeStyle = $("#edge").value; g.strokeText(text, x, y); }
+  g.fillStyle = $("#color").value; g.fillText(text, x, y);
+  changed(); setTool("move"); say("Drag to move it. Fill, eyes and a mouth come next!");
+}
+
+function ring(g, a, b) {
+  const r = Math.max(2, Math.hypot(b.x - a.x, b.y - a.y));
+  twice(g, (h) => { h.beginPath(); h.arc(a.x, a.y, r, 0, 7); h.fillStyle = $("#color").value; h.fill(); h.lineWidth = Math.max(4, +$("#size").value); h.strokeStyle = $("#edge").value; h.stroke(); });
+}
+function straight(g, a, b) { twice(g, (h) => { style(h); h.beginPath(); h.moveTo(a.x, a.y); h.lineTo(b.x, b.y); h.stroke(); }); }
+
+const fingers = new Map(); let drag = null;
+const stage = $("#stage");
+const at = (e) => { const r = stage.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top; return { sx, sy, x: (sx - view.x) / view.s, y: (sy - view.y) / view.s }; };
+stage.onpointerdown = (e) => {
+  if (playing) return stop();
+  stage.setPointerCapture(e.pointerId); const p = at(e); fingers.set(e.pointerId, p);
+  if (fingers.size === 2) { // two fingers look around: take back the mark the first one began
+    if (drag && drag.before) { cur().g.putImageData(drag.before.px, 0, 0); draw(); }
+    drag = { kind: "pinch" }; return;
+  }
+  if (fingers.size > 2) return;
+  if (tool === "hand" || e.button === 1) return void (drag = { kind: "hand", p });
+  if (tool === "letter") return putLetter(p.x, p.y);
+  if (!cur().show) return say("That layer is hidden.");
+  if (tool === "pick") { const d = flat().getContext("2d").getImageData(p.x | 0, p.y | 0, 1, 1).data; if (d[3]) $("#color").value = "#" + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, "0")).join(""); return setTool("brush"); }
+  const before = snapPixels();
+  if (tool === "fill") { push(before); flood(p.x, p.y); return changed(); }
+  drag = { kind: tool, start: p, last: p, before, moved: false };
+  if (tool === "brush" || tool === "erase") { seg(p, p); draw(); }
+  if (tool === "move") { drag.copy = make(); drag.copy.getContext("2d").drawImage(cur().c, 0, 0); }
+};
+stage.onpointermove = (e) => {
+  if (!fingers.has(e.pointerId)) return;
+  const was = [...fingers.values()], p = at(e); fingers.set(e.pointerId, p);
+  if (!drag) return;
+  if (drag.kind === "pinch") {
+    const now = [...fingers.values()]; if (now.length < 2) return;
+    const mid = (a) => ({ x: (a[0].sx + a[1].sx) / 2, y: (a[0].sy + a[1].sy) / 2 }), far = (a) => Math.hypot(a[0].sx - a[1].sx, a[0].sy - a[1].sy) || 1;
+    const m0 = mid(was), m1 = mid(now); view.x += m1.x - m0.x; view.y += m1.y - m0.y; zoomAt(m1.x, m1.y, far(now) / far(was)); return;
+  }
+  if (drag.kind === "hand") { view.x += p.sx - drag.p.sx; view.y += p.sy - drag.p.sy; drag.p = p; return place(); }
+  drag.moved = true; drag.end = p;
+  if (drag.kind === "brush" || drag.kind === "erase") {
+    const k = 1 - +$("#steady").value / 100, q = { x: drag.last.x + (p.x - drag.last.x) * k, y: drag.last.y + (p.y - drag.last.y) * k };
+    seg(drag.last, q); drag.last = q; draw();
+  } else if (drag.kind === "move") { const g = cur().g; g.clearRect(0, 0, SIZE, SIZE); g.drawImage(drag.copy, p.x - drag.start.x, p.y - drag.start.y); draw(); }
+  else if (drag.kind === "eye") draw((g) => ring(g, drag.start, p));
+  else if (drag.kind === "line") draw((g) => { g.save(); straight(g, drag.start, p); g.restore(); });
+};
+stage.onpointerup = stage.onpointercancel = (e) => {
+  fingers.delete(e.pointerId);
+  if (!drag) return;
+  if (drag.kind === "pinch") { if (!fingers.size) drag = null; return; }
+  if (drag.kind !== "hand") {
+    const g = cur().g;
+    if (drag.kind === "eye" && drag.moved) { g.save(); ring(g, drag.start, drag.end); g.restore(); }
+    if (drag.kind === "line" && drag.moved) { g.save(); straight(g, drag.start, drag.end); g.restore(); }
+    push(drag.before); changed();
+  }
+  drag = null;
+};
+stage.addEventListener("wheel", (e) => { e.preventDefault(); const p = at(e); zoomAt(p.sx, p.sy, e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
+addEventListener("keydown", (e) => { if (!(e.ctrlKey || e.metaKey) || e.target.matches("input,textarea")) return; if (e.key === "z") { e.preventDefault(); step(undos, redos); } if (e.key === "y") { e.preventDefault(); step(redos, undos); } });
+
+$("#undo").onclick = () => step(undos, redos);
+$("#redo").onclick = () => step(redos, undos);
+$("#fit").onclick = fit;
+const middle = () => { const r = stage.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
+$("#zin").onclick = () => zoomAt(...middle(), 1.35); $("#zout").onclick = () => zoomAt(...middle(), 1 / 1.35);
+// the film's controls in a row of their own, under the frames
+{ const row = document.createElement("div"); row.id = "filmacts"; const film = $("#film"); for (const c of [...film.children]) if (c.id !== "frames") row.append(c); film.append(row); }
+$("#showlayers").onclick = () => { $("#layers").classList.toggle("shut"); fitSoon(); };
+if (matchMedia("(max-width:700px), (max-height:500px)").matches) $("#layers").classList.add("shut");
+$("#mirror").onclick = (e) => { mirror = !mirror; e.target.classList.toggle("on", mirror); };
+$("#new").onclick = async () => { stop(); if (frames.length > 1 && !(await askYes("Start fresh?", "All " + frames.length + " frames go.", "Start fresh"))) return; if (frames.length > 1) { layers = [layer()]; frames = [frame(layers)]; return open_(0); } push(snapList()); layers = [layer()]; active = 0; changed(); say("A fresh page. Undo brings the old one back."); };
+$("#save").onclick = () => flat().toBlob(async (blob) => {
+  const name = "letter.png";
+  if (window.webxdc && window.webxdc.sendToChat) return window.webxdc.sendToChat({ file: { name, blob } });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+});
+
+let bringTo = "layer";
+$("#open").onclick = () => { bringTo = "layer"; $("#file").click(); };
+$("#bring").onclick = () => { bringTo = "room"; $("#file").click(); };
+$("#file").onchange = async (e) => {
+  const files = [...e.target.files]; e.target.value = "";
+  for (const f of files) {
+    const url = URL.createObjectURL(f), name = f.name.replace(/\.[^.]+$/, "").replace(/_\d{10,}$/, "");
+    try {
+      const img = await load(url), k = SIZE / Math.max(img.width, img.height);
+      if (bringTo === "room") await join(name, cutOut(img));
+      else { const l = addLayer(name); l.g.drawImage(img, (SIZE - img.width * k) / 2, (SIZE - img.height * k) / 2, img.width * k, img.height * k); changed(); }
+    } catch (err) { say(err.message); }
+    URL.revokeObjectURL(url);
+  }
+};
+
+/* ---------- characters ---------- */
+// the white paper round a drawing becomes see-through (only what's reached from the edges: white wings and eyes stay),
+// and the picture is trimmed to the character
+function cutOut(img, holes, whole) {
+  const S = 640, k = S / Math.max(img.width, img.height), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  const c = make(w, h), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0, w, h);
+  const px = g.getImageData(0, 0, w, h), d = px.data, seen = new Uint8Array(w * h), todo = [];
+  for (let x = 0; x < w; x++) todo.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) todo.push(y * w, y * w + w - 1);
+  // letter middles the edges can't reach, marked by a spot inside each (as parts of the picture's width and height)
+  for (const [hx, hy] of holes || []) todo.push(((hy * h) | 0) * w + ((hx * w) | 0));
+  while (todo.length) {
+    const i = todo.pop(); if (seen[i]) continue; seen[i] = 1;
+    const j = i * 4; if (d[j + 3] > 20 && !(d[j] > 232 && d[j + 1] > 232 && d[j + 2] > 232)) continue;
+    d[j + 3] = 0;
+    const x = i % w; if (x > 0) todo.push(i - 1); if (x < w - 1) todo.push(i + 1); if (i >= w) todo.push(i - w); if (i < w * (h - 1)) todo.push(i + w);
+  }
+  g.putImageData(px, 0, 0);
+  if (whole) return c;
+  let l = w, t = h, r = 0, b = 0;
+  for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] > 20) { const x = i % w, y = (i / w) | 0; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
+  if (r < l) return c;
+  const out = make(r - l + 1, b - t + 1); out.getContext("2d").drawImage(c, l, t, out.width, out.height, 0, 0, out.width, out.height);
+  return out;
+}
+
+const HELLO = ["hi!", "☆ ☆", "∑ ∞ !", "wanna play?", "♪♫", "Ω?", "yay!", "(◕‿◕)", "I like your colour", "ααβ?"];
+const KINDS = {
+  cheerful: { label: "Cheerful", says: ["yay!", "best day ever!", "you're great!", "(◕‿◕) hi hi"], chatty: 2 },
+  sleepy: { label: "Sleepy", says: ["*yawn*", "five more minutes…", "so comfy", "(－_－) zzz"], tires: 3, pace: .6 },
+  hungry: { label: "Always hungry", says: ["snack time?", "I smell cookies", "is that food?", "more please!"], empties: 2.4 },
+  shy: { label: "Shy", says: ["um… hi", "…", "(・・ )", "you can sit here"], chatty: .35, room: 1.6 },
+  silly: { label: "Silly", says: ["blorp!", "∑ ∑ ∑ boing", "I am a potato", "wheee!"], hops: true },
+  curious: { label: "Curious", says: ["what's that?", "why?", "let's go look!", "Ω? ∞? ?"], wanders: 3, pace: 1.25 },
+  brave: { label: "Brave", says: ["I'll go first!", "never scared!", "follow me!", "ta-daa!"], pace: 1.4 },
+  grumpy: { label: "Grumpy", says: ["hmph.", "too loud", "fine, hi.", "(¬_¬)"], chatty: .6, room: 1.3 },
+};
+const traits = (c) => (c.kinds || []).map((k) => KINDS[k]).filter(Boolean);
+const trait = (c, key, plain = 1) => traits(c).reduce((v, t) => (t[key] ? v * t[key] : v), plain);
+let folk = [], foods = [], night = false, food = "🍎", talkWait = 3;
+const saveFolk = () => keep("folk", folk.map((c) => ({ name: c.name, src: c.img.toDataURL(), lines: c.lines, kinds: c.kinds, fav: c.fav, about: c.about, v: 3, custom: c.custom, fps: c.fps, anim: c.anim && c.anim.map((a) => a.toDataURL()), flies: c.flies, move: c.move, size: c.size, x: c.x, y: c.y, full: c.full, rest: c.rest })));
+async function join(name, canvas, old) {
+  const c = Object.assign({ name, img: canvas, lines: [], x: .1 + Math.random() * .8, y: .35 + Math.random() * .55, full: 50 + Math.random() * 50, rest: 60 + Math.random() * 40 }, old || {}, { img: canvas, tx: null, ty: null, mode: "idle", t: Math.random() * 3, bubble: "", bt: 0 });
+  c.move = c.move || gait; folk.push(c); if (!old) { c.bubble = "hi! I'm " + name; c.bt = 3; saveFolk(); }
+}
+// every frame cut to the same box, so an animation doesn't jump about
+function sameCut(shots) {
+  const S = 640, k = S / SIZE, cleared_ = shots.map((s) => cutOut(s, null, true));
+  let l = S, t = S, r = 0, b = 0;
+  for (const c of cleared_) { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < c.width * c.height; i++) if (d[i * 4 + 3] > 20) { const x = i % c.width, y = (i / c.width) | 0; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); } }
+  if (r < l) return cleared_;
+  return cleared_.map((c) => { const out = make(r - l + 1, b - t + 1); out.getContext("2d").drawImage(c, l, t, out.width, out.height, 0, 0, out.width, out.height); return out; });
+}
+$("#toRoom").onclick = () => {
+  stop(); stash();
+  const shots = frames.map((f) => flatOf(f.layers)).filter((c) => c.getContext("2d").getImageData(0, 0, SIZE, SIZE).data.some((v, i) => i % 4 === 3 && v > 20));
+  if (!shots.length) return say("Draw somebody first!");
+  const dlg = $("#who");
+  dlg.innerHTML = '<form method="dialog"><label>What is their name?</label><input type="text" id="nm" maxlength="24"><div class="acts"><button value="no">Not yet</button><button value="yes" class="on">Send them in</button></div></form>';
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== "yes") return;
+    const name = $("#nm").value.trim() || "Friend", cuts = sameCut(shots);
+    const moving = cuts.length > 1 ? { anim: cuts, fps: +$("#fps").value } : { anim: null };
+    const there = folk.find((c) => c.name.toLowerCase() === name.toLowerCase());
+    if (there) Object.assign(there, { img: cuts[0], custom: true }, moving), talk(there, "look at me now!"), saveFolk();
+    else { await join(name, cuts[0]); Object.assign(folk[folk.length - 1], moving, { custom: true }); saveFolk(); }
+    show("room");
+  };
+  dlg.returnValue = ""; dlg.showModal();
+};
+
+/* ---------- the playroom ---------- */
+const scene = $("#scene"), sg = scene.getContext("2d");
+let W = 0, H = 0;
+function sizeRoom() { const r = $("#world").getBoundingClientRect(); if (!r.width) return; const d = devicePixelRatio || 1; W = r.width; H = r.height; scene.width = W * d; scene.height = H * d; sg.setTransform(d, 0, 0, d, 0, 0); }
+const big = () => Math.max(52, Math.min(170, Math.min(W / 5, H / 3.2), Math.sqrt((W * H * .2) / Math.max(1, folk.length))));
+// The family's own letters keep one scale between them: each was drawn on the same size of canvas, and the winged ones
+// smaller so their wings would fit, which their own factor makes up for. Anyone else fills the usual space. "Size" on a
+// character's card makes them bigger or smaller.
+const shape = (c) => {
+  const own = !c.custom && (window.HER_LETTERS || []).find((h) => h.name === c.name);
+  let k = (own ? (big() / 465) * (own.scale || 1) : big() / Math.max(c.img.width, c.img.height)) * (c.size || 1);
+  k = Math.min(k, (H * .85) / c.img.height, (W * .9) / c.img.width); // even a giant fits the room
+  return { w: c.img.width * k, h: c.img.height * k };
+};
+const talk = (c, text, s = 2.6) => { c.bubble = text; c.bt = s; };
+// winged ones fly: up in the air while about, down on the ground to eat and sleep
+const hers = (name) => (window.HER_LETTERS || []).find((h) => h.name === name);
+const flies = (c) => c.flies ?? !!hers(c.name)?.flies;
+const up = (c) => (c.alt || 0) * Math.max(0, Math.min(H * .34, c.y * H - shape(c).h - 40));
+const line = (c) => { const own = [...c.lines, ...traits(c).flatMap((t) => t.says)], all = own.length ? own : HELLO; return all[(Math.random() * all.length) | 0]; };
+let replies = [];
+function tick(dt) {
+  talkWait -= dt;
+  for (const r of replies) r.in -= dt;
+  for (const r of replies.filter((r) => r.in <= 0)) if (r.c.mode !== "sleep") talk(r.c, r.text);
+  replies = replies.filter((r) => r.in > 0);
+  for (const c of folk) {
+    c.t += dt; if (c.bt > 0) c.bt -= dt;
+    // wide wings stay inside the room
+    const half = Math.min(.5, shape(c).w / 2 / W); c.x = Math.max(half, Math.min(1 - half, c.x));
+    c.y = Math.max(c.y, Math.min(.95, (shape(c).h + 6) / H)); // a tall one stands low enough that its top shows
+    const high = flies(c) && c.mode !== "sleep" && c.mode !== "eat" && !(c.tx !== null && foods.length) ? 1 : 0;
+    c.alt = (c.alt || 0) + (high - (c.alt || 0)) * Math.min(1, dt * 1.6);
+    c.full = Math.max(0, c.full - dt * .45 * trait(c, "empties"));
+    if (c.mode === "sleep") { c.rest = Math.min(100, c.rest + dt * 5); if (!night && c.rest > 96) { c.mode = "idle"; talk(c, "good morning!"); } continue; }
+    c.rest = Math.max(0, c.rest - dt * (night ? 6 : .35 * trait(c, "tires")));
+    if (c.mode === "eat") { c.eat -= dt; if (c.eat <= 0) { c.mode = "idle"; talk(c, c.ate && c.ate === c.fav ? "my favourite!! ♡" : "yum!"); saveFolk(); } continue; }
+    if (c.rest < (night ? 80 : 12)) { c.mode = "sleep"; c.tx = null; c.bt = 0; continue; }
+    // each bit of food calls one friend: the nearest one with room in their tummy
+    const near = foods.find((f) => folk.filter((o) => o.mode !== "sleep" && o.mode !== "eat" && o.full < 90).sort((a, b) => Math.hypot(f.x - a.x, f.y - a.y) - Math.hypot(f.x - b.x, f.y - b.y))[0] === c) || null;
+    if (near) { c.tx = near.x; c.ty = near.y; }
+    else if (c.tx === null && Math.random() < dt * .25 * trait(c, "wanders")) { c.tx = .08 + Math.random() * .84; c.ty = .3 + Math.random() * .62; }
+    if (c.tx !== null) {
+      const dx = (Math.max(half, Math.min(1 - half, c.tx)) - c.x) * W, dy = (c.ty - c.y) * H, far = Math.hypot(dx, dy), go = (near ? 110 : 55) * trait(c, "pace") * dt;
+      c.mode = "walk";
+      if (far <= go + 4) { c.tx = null; c.mode = "idle"; if (near) { foods.splice(foods.indexOf(near), 1); c.mode = "eat"; c.ate = near.what; c.eat = 2.2; c.full = Math.min(100, c.full + 35); talk(c, "nom nom " + near.what, 2); } }
+      else { c.dir = dx < 0 ? -1 : 1; c.x += (dx / far) * go / W; c.y += (dy / far) * go / H; }
+    }
+    if (c.full < 20 && c.bt <= 0 && Math.random() < dt * .15) talk(c, "I'm hungry…");
+  }
+  // a little room for everybody
+  const room = big() * .9;
+  for (let i = 0; i < folk.length; i++) for (let j = i + 1; j < folk.length; j++) {
+    const a = folk[i], b = folk[j], dx = (b.x - a.x) * W, dy = (b.y - a.y) * H * 2, d = Math.hypot(dx, dy);
+    if (d >= room) continue;
+    const k = ((room - d) / room) * 85 * dt * Math.max(trait(a, "room"), trait(b, "room")), ux = d ? dx / d : 1, uy = d ? dy / d : 0;
+    for (const [c, way] of [[a, -1], [b, 1]]) { c.x = Math.max(.02, Math.min(.98, c.x + (way * ux * k) / W)); c.y = Math.max(.3, Math.min(.95, c.y + (way * uy * k) / H)); }
+  }
+  if (talkWait <= 0) {
+    const up = folk.filter((c) => c.mode !== "sleep" && c.mode !== "eat" && c.bt <= 0);
+    for (const a of up) {
+      const b = up.find((b) => b !== a && Math.hypot((a.x - b.x) * W, (a.y - b.y) * H) < big() * 1.4);
+      if (b) { talk(a, "hi " + b.name + "! " + line(a)); replies.push({ c: b, text: line(b), in: 1.7 }); a.tx = b.tx = null; talkWait = (4 + Math.random() * 4) / trait(a, "chatty"); break; }
+    }
+  }
+}
+function paintRoom() {
+  const sky = sg.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, night ? "#0d0b24" : "#bfe6ff"); sky.addColorStop(.3, night ? "#1c1742" : "#e6f6ff"); sky.addColorStop(.3, night ? "#241f45" : "#c9e9a8"); sky.addColorStop(1, night ? "#171433" : "#a5d882");
+  sg.fillStyle = sky; sg.fillRect(0, 0, W, H);
+  sg.textAlign = "center"; sg.textBaseline = "middle";
+  sg.font = "36px sans-serif"; sg.fillStyle = night ? "#fff3b0" : "#f6b800"; sg.fillText(night ? "☾" : "☀", W - 40, 34);
+  sg.fillStyle = "#c0392b";
+  for (const f of foods) { sg.font = "30px sans-serif"; sg.fillText(f.what, f.x * W, f.y * H); }
+  const bubbles = []; // drawn last, so nobody flies in front of what is being said
+  for (const c of [...folk].sort((a, b) => a.y - b.y)) {
+    const { w, h } = shape(c), x = c.x * W, y = c.y * H, air = flies(c) ? up(c) + Math.sin(c.t * 2.2) * 9 * (c.alt || 0) : 0;
+    // on the ground there's a choice of how to get about: walking, sliding or bouncing (fliers fly)
+    const how = flies(c) ? "walk" : c.move || "walk", going = c.mode === "walk", spring = Math.abs(Math.sin(c.t * 6));
+    const squash = going && how === "bounce" ? (1 - spring) ** 5 * .22 : 0;
+    const hop = going ? (how === "slide" ? 0 : how === "bounce" ? spring * big() * .55 : Math.abs(Math.sin(c.t * 8)) * 12) : c.mode === "idle" && traits(c).some((t) => t.hops) ? Math.max(0, Math.sin(c.t * 5)) ** 6 * 18 : 0;
+    const bob = air + hop * (1 - (c.alt || 0));
+    const flap = flies(c) ? Math.sin(c.t * 11) * .06 * (c.alt || 0) : 0;
+    const breathe = c.mode === "sleep" ? 1 + Math.sin(c.t * 2) * .025 : c.mode === "eat" ? 1 + Math.abs(Math.sin(c.t * 12)) * .09 : 1 + Math.sin(c.t * 3) * .012;
+    sg.fillStyle = "#0002"; sg.beginPath(); sg.ellipse(x, y + 3, w * .38 * (1 - (c.alt || 0) * .35), 8, 0, 0, 7); sg.fill();
+    if (going && how === "slide") { sg.strokeStyle = night ? "#ffffff55" : "#00000033"; sg.lineWidth = 3; sg.lineCap = "round"; const back = x - (c.dir || 1) * (w / 2 + 8); for (const [i, up_] of [6, 20, 34].entries()) { sg.beginPath(); sg.moveTo(back, y - up_); sg.lineTo(back - (c.dir || 1) * (18 + ((c.t * 40 + i * 9) % 16)), y - up_); sg.stroke(); } }
+    sg.save(); sg.translate(x, y - bob);
+    if (c.mode === "sleep") { sg.rotate(-.16); sg.globalAlpha = .8; }
+    if (going && how === "walk") sg.rotate(Math.sin(c.t * 8) * .05 * (1 - (c.alt || 0)));
+    if (going && how === "slide") sg.transform(1, 0, -(c.dir || 1) * .16, 1, 0, 0); // leaning into it
+    sg.scale(2 - breathe + flap + squash, breathe - flap - squash); sg.drawImage(c.anim && c.mode !== "sleep" ? c.anim[Math.floor(c.t * (c.fps || 6)) % c.anim.length] : c.img, -w / 2, -h, w, h); sg.restore();
+    sg.font = "12px system-ui"; sg.fillStyle = night ? "#ddd6ff" : "#23351a"; sg.fillText(c.name, x, y + 18 - air);
+    if (c.mode === "sleep") { sg.font = "bold 20px sans-serif"; sg.fillStyle = "#cfc4ff"; const k = (c.t * .5) % 1; sg.fillText("z", x + w * .35 + k * 18, y - h - k * 30); sg.fillText("Z", x + w * .35 + ((k + .5) % 1) * 18, y - h - ((k + .5) % 1) * 30); }
+    else if (c.bt > 0) bubbles.push(() => {
+      sg.textAlign = "center"; sg.textBaseline = "middle";
+      sg.font = "15px system-ui, 'Segoe UI Symbol'"; const tw = Math.min(W - 16, sg.measureText(c.bubble).width + 22), bx = Math.max(tw / 2 + 4, Math.min(W - tw / 2 - 4, x)), by = Math.max(20, y - h - 24 - bob);
+      sg.fillStyle = "#fff"; sg.strokeStyle = "#000"; sg.lineWidth = 2; sg.beginPath(); sg.roundRect(bx - tw / 2, by - 15, tw, 30, 14); sg.fill(); sg.stroke(); sg.fillStyle = "#111"; sg.fillText(c.bubble, bx, by, tw - 12);
+    });
+  }
+  bubbles.forEach((b) => b());
+  if (!folk.length) { sg.font = "17px system-ui"; sg.fillStyle = night ? "#fff" : "#23351a"; sg.fillText("Nobody here yet. Draw someone, or bring in a picture.", W / 2, H / 2, W - 20); }
+}
+let last = performance.now();
+function loop(now) { const dt = Math.min(.1, (now - last) / 1000); last = now; if ($("#room").classList.contains("on") && W) { if (!$("#who").open) tick(dt); paintRoom(); } requestAnimationFrame(loop); }
+setInterval(() => folk.length && saveFolk(), 20000);
+
+function card(c) {
+  const dlg = $("#who");
+  dlg.innerHTML = '<form method="dialog"><label>Name</label><input type="text" id="nm" maxlength="24"><canvas id="pic" style="display:block;margin:8px auto 0;max-width:100%;max-height:150px;cursor:crosshair;border-radius:8px;background:repeating-conic-gradient(#6a5f8f 0 25%,#847aa8 0 50%) 0 0/20px 20px"></canvas><div style="text-align:center;color:var(--soft);font-size:12px">Tap a white spot to see through it</div><label>Personality (pick any)</label><div id="kinds" style="display:flex;flex-wrap:wrap;gap:5px"></div><label><input type="checkbox" id="fly"> Flies (for ones with wings)</label><label>Size</label><input type="range" id="sz" min="0.5" max="2" step="0.05" style="width:100%"><div id="gait"><label>Gets about by</label><select id="mv" style="width:100%"><option value="walk">Walking</option><option value="slide">Sliding</option><option value="bounce">Bouncing</option></select></div><label>Favourite food</label><input type="text" id="fav" maxlength="4" placeholder="🍓"><label>About them</label><textarea id="about" rows="2" placeholder="Who are they?"></textarea><label>Tummy</label><div class="meter"><i id="m1"></i></div><label>Rested</label><div class="meter"><i id="m2"></i></div><label>Say something now</label><input type="text" id="now" maxlength="60"><label>Things they like to say (one on each line)</label><textarea id="lines" rows="4"></textarea><div class="acts"><button value="paint">Open in the studio</button><button value="bye">Send home</button><button value="ok" class="on">Done</button></div></form>';
+  const pic = $("#pic"); pic.width = c.img.width; pic.height = c.img.height; pic.getContext("2d").drawImage(c.img, 0, 0);
+  pic.onpointerdown = (e) => {
+    const r = pic.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    const d = pic.getContext("2d").getImageData((x * pic.width) | 0, (y * pic.height) | 0, 1, 1).data;
+    if (d[3] < 20 || Math.min(d[0], d[1], d[2]) <= 232) return say("Tap on a white spot.");
+    c.img = cleared(c.img, x, y); const g = pic.getContext("2d"); g.clearRect(0, 0, pic.width, pic.height); g.drawImage(c.img, 0, 0); saveFolk();
+  };
+  const picked = new Set(c.kinds || []);
+  for (const [key, k] of Object.entries(KINDS)) { const b = document.createElement("button"); b.type = "button"; b.textContent = k.label; b.className = picked.has(key) ? "on" : ""; b.onclick = () => { picked.has(key) ? picked.delete(key) : picked.add(key); b.classList.toggle("on"); }; $("#kinds").append(b); }
+  $("#fly").checked = flies(c); $("#mv").value = c.move || "walk"; $("#gait").hidden = flies(c); $("#fly").onchange = () => ($("#gait").hidden = $("#fly").checked); $("#sz").value = c.size || 1; $("#fav").value = c.fav || ""; $("#about").value = c.about || "";
+  $("#nm").value = c.name; $("#lines").value = c.lines.join("\n"); $("#m1").style.width = c.full + "%"; $("#m2").style.width = c.rest + "%";
+  dlg.onclose = async () => {
+    const v = dlg.returnValue;
+    if (v === "bye") { if (!(await askYes("Send " + c.name + " home?", "Their picture leaves the playroom.", "Send home", "Stay"))) return; folk.splice(folk.indexOf(c), 1); return saveFolk(); }
+    c.size = +$("#sz").value; c.flies = $("#fly").checked; c.move = $("#mv").value; c.kinds = [...picked]; c.fav = $("#fav").value.trim(); c.about = $("#about").value.trim(); c.name = $("#nm").value.trim() || c.name; c.lines = $("#lines").value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 40);
+    const now = $("#now").value.trim(); if (now) { c.mode = "idle"; talk(c, now, 4); }
+    saveFolk();
+    if (v === "paint") {
+      const k = 820 / Math.max(c.img.width, c.img.height), put = (l, img) => l.g.drawImage(img, (SIZE - img.width * k) / 2, (SIZE - img.height * k) / 2, img.width * k, img.height * k);
+      if (c.anim) { if (!(await askYes("Open " + c.name + "'s animation?", "What's on the studio table now is put away.", "Open it"))) return; frames = c.anim.map((img) => { const l = layer(c.name); put(l, img); return frame([l]); }); ({ layers, active, undos, redos } = frames[0]); fi = 0; $("#fps").value = c.fps || 6; changed(); return show("flip"); }
+      put(addLayer(c.name), c.img); changed(); show("studio");
+    }
+  };
+  dlg.returnValue = ""; dlg.showModal();
+}
+scene.onpointerdown = (e) => {
+  const r = scene.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const hit = [...folk].sort((a, b) => b.y - a.y).find((c) => { const { w, h } = shape(c); const base = c.y * H - (flies(c) ? up(c) : 0); return Math.abs(x - c.x * W) < w / 2 && y < base + 12 && y > base - h; });
+  if (hit) return card(hit);
+  foods.push({ what: food, x: x / W, y: Math.max(.32, y / H) }); if (foods.length > 20) foods.shift();
+};
+for (const b of document.querySelectorAll(".food")) b.onclick = () => { food = b.textContent; document.querySelectorAll(".food").forEach((x) => x.classList.toggle("on", x === b)); };
+// one choice for everybody on the ground, and for whoever joins later; fliers keep flying (and use it if they stop)
+let gait = "walk";
+$("#allmv").onchange = (e) => {
+  gait = e.target.value; folk.forEach((c) => (c.move = gait)); keep("gait", gait); saveFolk();
+  say("Everyone on the ground is " + { walk: "walking", slide: "sliding", bounce: "bouncing" }[gait] + " now.");
+};
+$("#night").onclick = (e) => { night = !night; e.target.textContent = night ? "☀ Lights on" : "☾ Lights out"; e.target.classList.toggle("on", night); };
+
+function show(name) {
+  if (!["studio", "flip", "room", "anim", "parts"].includes(name)) name = "room";
+  if (name === "parts" && !$("#partsframe").getAttribute("src")) $("#partsframe").src = "parts.html";
+  // the animation studio is a page of its own, loaded when first asked for
+  if (name === "anim" && !$("#animframe").getAttribute("src")) $("#animframe").src = "animate.html";
+  stop(); flipping = name === "flip"; const table = name === "studio" || name === "flip";
+  for (const t of document.querySelectorAll(".tab")) t.classList.toggle("on", t.dataset.view === name);
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === (table ? "studio" : name));
+  document.body.classList.toggle("flipping", flipping);
+  $("#studioActs").style.display = table ? "flex" : "none"; $("#film").hidden = !flipping;
+  if (frames.length) { strip(); draw(); }
+  requestAnimationFrame(() => (table ? fit() : sizeRoom()));
+}
+for (const t of document.querySelectorAll(".tab")) t.onclick = () => show(t.dataset.view);
+addEventListener("resize", () => { fit(); sizeRoom(); });
+addEventListener("hashchange", () => show(location.hash.slice(1)));
+if (window.ResizeObserver) new ResizeObserver(() => { fit(); sizeRoom(); }).observe(document.body);
+
+(async () => {
+  const film = await fetchKept("film"), old = await fetchKept("work");
+  const saved = film ? film.frames : old && old.length ? [old] : [];
+  for (const list of saved) { const made = []; for (const w of list) { const l = layer(w.name); l.show = w.show; l.g.drawImage(await load(w.src), 0, 0); made.push(l); } if (made.length) frames.push(frame(made)); }
+  if (!frames.length) frames = [frame([layer()])];
+  if (film) $("#fps").value = film.fps || 6;
+  ({ layers, active, undos, redos } = frames[0]); nth = layers.length;
+  gait = (await fetchKept("gait")) || "walk";
+  if (gait !== "walk") $("#allmv").value = gait;
+  const kept = await fetchKept("folk");
+  if (kept) for (const k of kept) {
+    const redo = k.v !== 3 && !k.custom && hers(k.name);
+    if (k.anim) k.anim = await Promise.all(k.anim.map(async (a) => cutKept(await load(a))));
+    await join(k.name, redo ? cutOut(await load(redo.src), redo.holes) : cutKept(await load(k.src)), k);
+  }
+  else { const all = window.HER_LETTERS || [], cols = Math.ceil(all.length / 2); // two loose rows, so everyone can be seen
+    for (const [i, h] of all.entries()) await join(h.name, cutOut(await load(h.src), h.holes), { lines: [], flies: !!h.flies, x: (i % cols + .5) / cols, y: i < cols ? .55 : .88 }); }
+  setTool("brush"); changed(); show(location.hash.slice(1) || (folk.length ? "room" : "studio")); requestAnimationFrame(loop);
+})();
+// one enclosed white spot made see-through (x and y as parts of the picture)
+function cleared(img, x, y) {
+  const w = img.width, h = img.height, c = make(w, h), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const px = g.getImageData(0, 0, w, h), d = px.data, todo = [((y * h) | 0) * w + ((x * w) | 0)];
+  while (todo.length) {
+    const i = todo.pop(), j = i * 4; if (d[j + 3] <= 20 || !(d[j] > 232 && d[j + 1] > 232 && d[j + 2] > 232)) continue;
+    d[j + 3] = 0;
+    const cx = i % w; if (cx > 0) todo.push(i - 1); if (cx < w - 1) todo.push(i + 1); if (i >= w) todo.push(i - w); if (i < w * (h - 1)) todo.push(i + w);
+  }
+  g.putImageData(px, 0, 0); return c;
+}
+function cutKept(img) { const c = make(img.width, img.height); c.getContext("2d").drawImage(img, 0, 0); return c; }
+</script>
+<script src="windows.js"></script>
+</body>
+</html>
