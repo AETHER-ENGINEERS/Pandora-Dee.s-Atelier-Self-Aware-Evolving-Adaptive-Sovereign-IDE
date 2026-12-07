@@ -760,6 +760,13 @@ function CharWays({ c }: { c: Character }) {
             <span>At most every (minutes)</span>
             <Num min={15} max={1440} step={5} value={own.everyMin} onChange={(n) => setOwn({ everyMin: n })} />
           </label>
+          <label className="check" style={{ padding: 0, flexBasis: "100%" }}>
+            <input type="checkbox" checked={own.logLine !== false} onChange={(e) => setOwn({ logLine: e.target.checked })} />
+            <span>
+              A line in the desk's log when {c.short} has had time of their own: when, and the barest kind of thing (music, a picture, notes), never what. What
+              they did stays in their Storybook either way.
+            </span>
+          </label>
         </div>
       ) : null}
     </>

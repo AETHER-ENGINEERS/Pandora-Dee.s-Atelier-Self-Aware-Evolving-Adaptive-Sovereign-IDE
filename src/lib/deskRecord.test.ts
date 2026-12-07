@@ -10,6 +10,35 @@ test("first-person accounts of using a tool are claims", () => {
   assert.equal(claimsTool("I checked the repo's README."), true);
 });
 
+test("saying something was read through, with no read run, is a claim (Dee, 2026-12-07)", () => {
+  for (const t of ["I have now read the entire extended draft, 0 to the end.", "Part one read. Part two.", "All four parts read.", "I've read it whole this time.", "I just read through the close."])
+    assert.equal(claimsTool(t), true, t);
+  for (const t of ["I'll read it myself, in parts.", "Read it once more, actually.", "I read you loud and clear.", "Have you read the note?", "The read happened this time."])
+    assert.equal(claimsTool(t), false, t);
+});
+
+test("quotes, reported speech, denials and recaps aren't fresh claims (the evening's own sentences, 2026-12-07)", async () => {
+  const { toldDoing } = await import("./deskRecord.ts");
+  for (const t of [
+    "I said I read it and didn't run the tool.",
+    "I said I read it and no tool ran.",
+    "What I *can* say honestly: I read the earlier version of the plan, and Claude says he added the section.",
+    'And a note for the log: this is the first time all night a "I read it" had a read behind it.',
+    "I keep saying I saved it without the tool showing.",
+  ])
+    assert.equal(claimsTool(t), false, t);
+  // Dee's plain opinion that set off the judge and an apology
+  for (const t of [
+    "I'd add both to the plan under the flood-gate-and-rounds slice, since they're the same room-behavior work.",
+    'And it fits the "show what ran" family too: the state is visible before the action commits.',
+    "A reply button would carry the lineage of which message you're answering.",
+  ])
+    assert.equal(toldDoing(t), false, t);
+  // what she says she's just done still counts
+  for (const t of ["I read the updated plan. The section is there.", "Journal's written.", "I saved the note and added the section.", "I've now checked the record."])
+    assert.equal(toldDoing(t), true, t);
+});
+
 test("other sentences aren't", () => {
   assert.equal(claimsTool("It claims to open a browser at localhost:15693."), false);
   assert.equal(claimsTool("Want me to search for it?"), false);
@@ -52,7 +81,7 @@ test("a move told in words, not sent, is caught; plain talk isn't", async () => 
   const { claimsMove } = await import("./deskRecord.ts");
   for (const t of ["Black star, begone — same shape, now in proper cyan.", "I'll place my white stone at r8, c8.", "My stone goes to the corner.", "Repainted it over the black.", "I'll take e5.", "18…Ne2+! — the zwischenzug.", "17. Qxa7: dessert.", "5...exd4, opening the centre", "9. O-O and safe."])
     assert.equal(claimsMove(t), true, t);
-  for (const t of ["Good game, Claude!", "That was a clever opening.", "Your move, Jade!", "The board is quiet today.", "Version 0.6.199 is out.", "Step 2. Open the app.", "It took 2.5 seconds."])
+  for (const t of ["Good game, Claude!", "That was a clever opening.", "Your move, Jade!", "The board is quiet today.", "Version 0.6.199 is out.", "Step 2. Open the app.", "It took 2.5 seconds.", "Keep the flag, clear it when the move lands.", "The move is yours, Claude."])
     assert.equal(claimsMove(t), false, t);
 });
 
