@@ -14,8 +14,13 @@ const gist = (out?: string) => {
 const CLAIM =
   /\b(?:I|I've|I have|I just)\s+(?:used|searched|opened|navigated|visited|browsed|looked (?:it |that |this )?up|fetched|clicked|went to|ran|called|loaded|pulled up|checked (?:the|my|your|its) (?:browser|page|site|web|repo|repository|search|results|vault|keys|files))\b/i;
 
+// first-person accounts of reading something through (Dee, 2026-12-07, with no read run: "I have now read the entire
+// extended draft", "Part one read.", "All four parts read.")
+const READ_CLAIM =
+  /\bI(?:'ve| have)?\s+(?:now\s+|just\s+|actually\s+|finally\s+)?(?:read|re-?read|finished reading)\s+(?:the|it|all|both|every|that|this|through|from)\b|\b(?:part|chunk)\s+(?:one|two|three|four|five|\d+)\s+(?:is\s+)?read\b|\ball\s+(?:\w+\s+)?(?:parts|chunks)\s+(?:are\s+)?read\b/i;
+
 export function claimsTool(text: string): boolean {
-  return CLAIM.test(text);
+  return CLAIM.test(text) || READ_CLAIM.test(text);
 }
 
 /** The line added to one of her earlier replies when she rereads it: what ran, or that nothing did. */
@@ -42,7 +47,9 @@ export const SAY_NOTE = "[Desk note] Your tools ran, but your reply had no words
 export const saidNothing = (text: string, thinking: string, toolsRan: number) => toolsRan > 0 && !text.trim() && !thinking.trim();
 
 // A move in an open game told, not made: "same star, now in cyan", "my stone goes to r8 c8", "I'll take e5".
-const MOVE = /\b(i(?:'ll|'m| will| am)?\s+(?:place|put|paint|repaint|draw|play|move|take|drop|claim|mark|colour|color|fill)\b|(?:my|a|the)\s+(?:move|stone|piece|pixels?|star|mark|brush\w*)\s+(?:goes|lands?|is|at|on|in|now)\b|(?:placed|painted|repainted|played|moved|dropped|drew|coloured|colored|filled)\s+(?:my|a|the|it|them|at|on|in|over)\b|\bnow in (?:proper )?\w+\b|\b(?:same|new)\s+(?:star|shape|pixels|picture|move)\b)/i;
+// ("the move" alone is ordinary talk: "clear it when the move lands", "the move is yours" (Dee, 2026-12-07); "my move"
+// is still a claim)
+const MOVE = /\b(i(?:'ll|'m| will| am)?\s+(?:place|put|paint|repaint|draw|play|move|take|drop|claim|mark|colour|color|fill)\b|(?:my\s+move|(?:my|a|the)\s+(?:stone|piece|pixels?|star|mark|brush\w*))\s+(?:goes|lands?|is|at|on|in|now)\b|(?:placed|painted|repainted|played|moved|dropped|drew|coloured|colored|filled)\s+(?:my|a|the|it|them|at|on|in|over)\b|\bnow in (?:proper )?\w+\b|\b(?:same|new)\s+(?:star|shape|pixels|picture|move)\b)/i;
 /** Whether a reply tells of a move in the game (so, with no move sent, nothing changed). */
 // A move in chess notation after its number ("18…Ne2+", "17. Qxa7", "5...exd4", "9. O-O"): case matters here.
 const NUMBERED = /\b\d{1,3}\s*(?:\.{1,3}|…)\s*(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=?[QRBN])?|O-O(?:-O)?)(?![\w-])/;

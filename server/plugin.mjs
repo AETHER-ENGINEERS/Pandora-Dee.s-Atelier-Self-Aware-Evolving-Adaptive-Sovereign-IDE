@@ -1470,6 +1470,12 @@ export function deskServer() {
         return send(res, 200, { ok: true });
       }
     }
+    // every saved game, with its app when known; and noting which app a game belongs to
+    if (parts[0] === "state" && !parts[1] && m === "GET") return send(res, 200, L.listScopes());
+    if (parts[0] === "state-app" && m === "POST") {
+      const b = JSON.parse((await readBody(req, 10_000)).toString("utf8") || "{}");
+      return send(res, 200, { ok: L.noteScopeApp(b.scope, b.app) });
+    }
     if (parts[0] === "state" && parts[1]) {
       const scope = parts[1];
       if (m === "GET") return send(res, 200, L.readUpdates(scope, Number(url.searchParams.get("since") || 0)));

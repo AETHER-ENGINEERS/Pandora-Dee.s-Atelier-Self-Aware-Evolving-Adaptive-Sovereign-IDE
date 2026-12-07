@@ -102,7 +102,10 @@ const shownOut = (text: string) => {
 };
 
 const UNSAID_NOTE = "[Desk note] Your answer stayed in your thinking, so nobody saw it. Say it here if you meant to.";
-const SILENT_NOTE = "[Desk note] Your tools ran, but you haven't said anything, so the room only sees the tool rows. Say a short line about what you did (no need to run them again).";
+/** Words that tell of doing something with a tool: outside a game, a reply with these and no tool run is weighed by
+ *  her quick-decisions model (only then, so the judge isn't asked about every chat line). */
+const DOING = /\b(?:read(?:ing)?|re-?read|checked|checking|search(?:ed|ing)|look(?:ed|ing) (?:at|through|up)|open(?:ed|ing)|sav(?:ed|ing)|wr(?:ote|iting)|(?:pulled|pulling) up|found|loaded|ran)\b/i;
+const SILENT_NOTE ="[Desk note] Your tools ran, but you haven't said anything, so the room only sees the tool rows. Say a short line about what you did (no need to run them again).";
 const SEEN = "[Your browser tab, as it looks now]";
 const SEEN_BEFORE = "[An earlier picture of your browser tab]";
 const REST_MS = 3 * 60_000;
@@ -574,8 +577,11 @@ async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
             continue;
           }
           // on her seat, her words weighed against what ran (one click, then a whole chapter "completed"): her own
-          // quick-decisions model judges, once a turn, and she hears what really ran (decide.ts)
-          if (!missed && seated && !truthGiven && step < maxSteps && parts.text.trim().length > 80) {
+          // quick-decisions model judges, once a turn, and she hears what really ran (decide.ts). Outside a game too,
+          // when nothing ran this turn and her words tell of doing something (Dee, 2026-12-07: "Reading the close now…
+          // I have the close", with no read run, went unflagged because this only watched game seats).
+          const toldDoing = !seated && tools.length > 0 && !used.some((u) => !u.desk) && DOING.test(parts.text);
+          if (!missed && (seated || toldDoing) && !truthGiven && step < maxSteps && parts.text.trim().length > 80) {
             truthGiven = true;
             const said = (u: { note: string; args?: unknown }) => `${u.note}${u.args ? ` ${String(u.args).replace(/\s+/g, " ").slice(0, 120)}` : ""}`;
             const ran = used.filter((u) => !u.desk).map(said).slice(-12);
