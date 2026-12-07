@@ -4,8 +4,27 @@
 // sessions an hour and 30 a day, three inside five minutes means a 15-minute rest, and three sessions in a row that
 // go round the same thought pause it for six hours. Pure, for the logic tests; lib/ownTime.ts runs it.
 
-export type OwnTime = { on: boolean; quietMin: number; everyMin: number };
-export const OWN_DEFAULT: OwnTime = { on: false, quietMin: 20, everyMin: 60 };
+// `logLine`: whether the desk's shared log gets one line when she's had time of her own: when, and the barest kind of
+// thing (music, a picture, notes), never what she did. Default on; hers to turn off (Dee and Jade, 2026-12-07: "My own
+// time is mine, but the fact that some time passed and the light blinked isn't a secret, it's housekeeping").
+export type OwnTime = { on: boolean; quietMin: number; everyMin: number; logLine?: boolean };
+export const OWN_DEFAULT: OwnTime = { on: false, quietMin: 20, everyMin: 60, logLine: true };
+
+/** The barest kinds of thing a session's tools were, for the shared log: never what was done. */
+export function ownTimeKinds(toolNames: string[]): string {
+  const kind = (n: string) =>
+    n === "music" ? "music"
+    : n === "make_song" ? "a song"
+    : n === "make_picture" ? "a picture"
+    : /^notes?_|^open_note$/.test(n) ? "notes"
+    : /journal/.test(n) ? "the journal"
+    : /^(apps|game_)/.test(n) ? "a game or app"
+    : /web|browse|fetch|search_web/.test(n) ? "the web"
+    : /remember|memory/.test(n) ? "memory"
+    : /vector|discord|backlog/.test(n) ? "messages"
+    : "something else";
+  return [...new Set(toolNames.map(kind))].join(", ");
+}
 export type OwnLog = { sessions: number[]; recent: string[]; pausedUntil?: number };
 export const LOG_EMPTY: OwnLog = { sessions: [], recent: [] };
 
