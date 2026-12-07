@@ -5,7 +5,9 @@
 
 // her own intent, in the first person: "It claims to open a browser" is about something else
 const INTENT = /\b(i'll|i will|i need to|i should|i'm going to|i am going to|i want to|let me|i'd better|i must)\b/i;
-const NOT = /\b(if you|want me to|would you like|shall i|should i|i could|i can also|don't|do not|doesn't|no need|not needed|without|instead of|won't|shouldn't|can't|cannot|unavailable|isn't available)\b/i;
+// (plans for another time aren't a call missed now: "When the next counted yes comes up, I'll run the read first"
+// drew "note_read didn't run", and a fresh apology, Dee, 2026-12-07)
+const NOT = /\b(if you|want me to|would you like|shall i|should i|i could|i can also|don't|do not|doesn't|no need|not needed|without|instead of|won't|shouldn't|can't|cannot|unavailable|isn't available|next time|later|tomorrow|another time|before the next|when the next|once the|after the|from now on|going forward)\b/i;
 
 /** The first offered tool her thinking or answer says she'll use, if she made no call. */
 export function missedTool(thinking: string, text: string, toolNames: string[]): string | null {
