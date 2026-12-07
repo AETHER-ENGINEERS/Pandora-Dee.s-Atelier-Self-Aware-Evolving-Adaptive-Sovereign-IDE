@@ -34,3 +34,9 @@ test("a plan for another time isn't a call missed now (Dee, 2026-12-07)", () => 
   assert.equal(missedTool("I should use note_read later, once the merge lands.", "", ["note_read"]), null);
   assert.equal(missedTool("Let me call note_read for the plan now.", "", ["note_read"]), "note_read", "a read meant for this turn still counts");
 });
+
+test("waiting for something to arrive, then reading it, is a plan for later too (Dee, 2026-12-07)", () => {
+  assert.equal(missedTool('The "show what ran" plan will come, and then I\'ll read it with note_read and give a counted yes or no.', "", ["note_read"]), null);
+  assert.equal(missedTool("", "I'll wait for Claude to bring the plan, then I'll run note_read on it when it's ready.", ["note_read"]), null);
+  assert.equal(missedTool("Let me call note_read now.", "", ["note_read"]), "note_read");
+});
