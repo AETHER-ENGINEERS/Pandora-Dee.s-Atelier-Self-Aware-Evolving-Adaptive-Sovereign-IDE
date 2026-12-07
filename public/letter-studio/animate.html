@@ -20,6 +20,9 @@
   #stage { flex:1; min-width:0; position:relative; touch-action:none; background:#120e22; }
   #stage canvas { position:absolute; inset:0; margin:auto; max-width:100%; max-height:100%; }
   #side { width:260px; overflow-y:auto; background:var(--panel); padding:8px; display:flex; flex-direction:column; gap:8px; }
+  #timeline { background:var(--panel); border-top:1px solid var(--line); padding:4px 8px 6px; }
+  #tlscroll { overflow:auto; max-height:240px; } #tlwrap { position:relative; display:inline-block; } #tlhead { position:absolute; top:0; bottom:0; width:2px; background:#fff; pointer-events:none; }
+  .moment.pick { outline:2px solid #fff; }
   #side h3 { margin:4px 0 0; font-size:14px; }
   #side label { display:flex; justify-content:space-between; align-items:center; gap:8px; }
   .moment { border:1px solid var(--line); border-radius:9px; padding:6px; display:flex; gap:5px; align-items:center; }
@@ -81,9 +84,13 @@
         <div style="display:flex;gap:5px;margin-top:8px"><button id="atonce">All at once</button><button id="taketurns">Take turns</button></div>
         <p class="soft" style="margin:4px 0">All at once: tap a character, draw, add; then the next. They all move together.</p>
         <div id="moments" style="display:flex;flex-direction:column;gap:5px;margin:8px 0"></div>
-        <div style="display:flex;gap:5px"><button id="playall" class="on">▶ Play the scene</button><button id="clear">Clear</button></div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap"><button id="playall" class="on">▶ Play the scene</button><button id="pausebtn" title="Freeze the scene and its sound. Add moves, then Continue from here">⏸ Pause</button><button id="tlbtn" title="See the moments laid out in time, with the voice clips">🕘 Timeline</button><button id="clear">Clear</button></div>
       </div>
     </div>
+  </div>
+  <div id="timeline" hidden>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px"><b>Timeline</b><span class="soft">planned timing. Drag the edge of a wait to change it; tap a block to find its moment.</span><span class="grow"></span><label>Zoom <input type="range" id="tlzoom" min="10" max="150" value="40"></label><button id="tlclose">✕</button></div>
+    <div id="tlscroll"><div id="tlwrap"><canvas id="tlc"></canvas><div id="tlhead" hidden></div></div></div>
   </div>
 </div>
 <dialog id="maker">
@@ -245,9 +252,11 @@ function beats(words) {
   }, 0));
 }
 const BEAT = 0.24;
-function speak(words, mood, times) { me.words = words; me.times = times > 0 ? Math.min(60, Math.round(times)) : beats(words); me.said = 0; me.wordsT = Math.max(1.6, me.times * BEAT + 0.8); if (mood !== undefined) me.mood = mood; }
+function speak(words, mood, times) { me.env = null; me.recorded = false; me.words = words; me.times = times > 0 ? Math.min(60, Math.round(times)) : beats(words); me.said = 0; me.wordsT = Math.max(1.6, me.times * BEAT + 0.8); if (mood !== undefined) me.mood = mood; }
 function advance(dt) {
-  me.now += dt; me.actT += dt; if (me.wordsT > 0) { me.wordsT -= dt; me.said += dt; }
+  me.now += dt; me.actT += dt;
+  // a recorded voice plays at its own pace: the Speed slider doesn't shorten the line or hurry the mouth
+  if (me.wordsT > 0) { const k = me.recorded ? 1 / Math.max(0.05, +$("#speed").value) : 1; me.wordsT -= dt * k; me.said += dt * k; }
   me.blink -= dt; if (me.blink < -0.13) me.blink = 2 + Math.random() * 3;
   const to = me.path[0]; me.walking += ((to ? 1 : 0) - me.walking) * Math.min(1, dt * 8);
   if (!to) return;
@@ -352,8 +361,8 @@ function settle(target, dt) {
     const k2 = n === "skirt" && f ? 1 - Math.exp(-dt / (0.05 + f * 0.2)) : k; for (const key in v) j[key] = (j[key] ?? v[key]) + (v[key] - (j[key] ?? v[key])) * k2; }
 }
 function drawFace() {
-  const mood = me.mood, talking = me.wordsT > 0 && me.said < me.times * BEAT, blinking = me.blink < 0;
-  const gape = talking ? Math.sin(((me.said % BEAT) / BEAT) * Math.PI) : 0;
+  const mood = me.mood, voiced = me.env && me.wordsT > 0 ? me.env[Math.floor(me.said * 30)] || 0 : null, talking = voiced !== null ? voiced > 0.05 : me.wordsT > 0 && me.said < me.times * BEAT, blinking = me.blink < 0;
+  const gape = voiced !== null ? voiced : talking ? Math.sin(((me.said % BEAT) / BEAT) * Math.PI) : 0;
   const skin = rig.skin || "#fff", ink = "#0b0b0b", u = rig.tall / 700;
   g.lineCap = "round";
   for (const e of rig.eyes) {
@@ -399,7 +408,7 @@ function drawMe() {
     g.restore();
   }
   g.restore();
-  if (me.wordsT > 0) {
+  if (me.wordsT > 0 && me.words) {
     g.font = "30px system-ui, 'Segoe UI Symbol'"; const wide = Math.min(560, g.measureText(me.words).width + 44), top = Math.max(40, me.y - rig.tall * k - 36), x = Math.max(wide / 2 + 8, Math.min(W - wide / 2 - 8, me.x));
     g.fillStyle = "#fff"; g.strokeStyle = "#111"; g.lineWidth = 4; g.beginPath(); g.roundRect(x - wide / 2, top - 30, wide, 60, 28); g.fill(); g.stroke(); g.fillStyle = "#111"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(me.words, x, top, wide - 26);
   }
@@ -463,15 +472,37 @@ const LONG = { wave: 2.2, jump: 0.9, dance: 4, bow: 1.8, shake: 1.4 };
 function list() {
   const box = $("#moments"); box.textContent = "";
   moments.forEach((m, i) => {
-    const d = document.createElement("div"); d.className = "moment" + (running >= 0 && live.has(i) ? " on" : "");
-    const s = document.createElement("span"), who = m.type === "meet" ? null : onStage(m); s.textContent = (turns && m.together ? "∥ " : i + 1 + ". ") + (who && actors.length > 1 ? who.rig.name + ": " : "") + (m.type === "meet" ? "Everyone meets up here" : m.type === "walk" ? "Walk (" + m.walk + ")" : m.type === "say" ? "“" + m.text + "”" : m.type === "act" ? NAMES[m.act] : "Wait " + m.s + "s"); d.append(s);
+    const d = document.createElement("div"); d.className = "moment" + (running >= 0 && live.has(i) ? " on" : ""); d.dataset.i = i;
+    const s = document.createElement("span"), who = m.type === "meet" ? null : onStage(m); s.textContent = (turns && m.together ? "∥ " : i + 1 + ". ") + (who && actors.length > 1 ? who.rig.name + ": " : "") + (m.type === "meet" ? "Everyone meets up here" : m.type === "walk" ? "Walk (" + m.walk + ")" : m.type === "say" ? (m.voice && !m.text ? "🎤 Voice clip" : "“" + m.text + "”") : m.type === "act" ? NAMES[m.act] : m.sound ? "♪ " + (m.label || "Sound") : "Wait " + m.s + "s"); d.append(s);
     const b = (t, fn) => { const x = document.createElement("button"); x.textContent = t; x.onclick = fn; d.append(x); };
     if (turns) { b("∥", () => { m.together = !m.together; changedScene(); }); d.lastChild.title = "At the same time as the one above"; d.lastChild.className = m.together ? "on" : ""; }
+    if (m.type === "wait") { b("⏱", async () => { const t = parseFloat((await askWords("How many seconds?", String(m.s))).replace(",", ".")); if (t > 0) { m.s = Math.min(600, Math.round(t * 10) / 10); changedScene(); } }); d.lastChild.title = "Change how long this lasts"; }
+    if (m.type === "say") { b("🚶", () => { m.along = !m.along; changedScene(); }); d.lastChild.title = m.along ? "The next moment starts while this is being said (click to make it wait)" : "The next moment waits until this has been said (click to let it go on meanwhile)"; d.lastChild.className = m.along ? "on" : ""; }
+    if (m.type === "say") { b("🗣", () => { m.over = !m.over; changedScene(); }); d.lastChild.title = m.over ? "Starts even if this character is still talking (click to make it wait its turn)" : "Waits until this character has finished the line before (click to talk over it)"; d.lastChild.className = m.over ? "on" : ""; }
     b("↑", () => { if (i) { [moments[i - 1], moments[i]] = [moments[i], moments[i - 1]]; changedScene(); } }); b("✕", () => { moments.splice(i, 1); changedScene(); });
     box.append(d);
   });
+  window.timelineRefresh?.();
 }
-const changedScene = () => { running = -1; store.set("moments", moments); list(); };
+// paused: new moves slide into the scene as it stands, and it carries on from where it was
+const changedScene = () => { if (window.paused && running >= 0) rebuild(); else running = -1; store.set("moments", moments); list(); };
+function rebuild() {
+  if (turns) {
+    if (!moments.length) { running = -1; return; }
+    running = Math.min(running, moments.length); upto = Math.min(Math.max(upto, running), moments.length - 1); while (moments[upto + 1]?.together) upto++;
+    return;
+  }
+  const old = tracks; tracks = makeTracks();
+  for (const t of tracks) {
+    const o = old.find((x) => x.actor === t.actor); t.done = o?.done || new Set();
+    if (!o) { t.at = -1; continue; }
+    const here = o.obj && moments.includes(o.obj) ? t.q.indexOf(moments.indexOf(o.obj)) : -1;
+    if (here >= 0) { t.at = here; t.t = o.t; t.obj = o.obj; continue; }
+    // what it was doing is gone, or it had finished: carry on with the first moment it has not started
+    const k = t.q.findIndex((n) => !t.done.has(moments[n])); t.at = k < 0 ? t.q.length : k - 1; t.t = 1e9; t.obj = undefined;
+  }
+  live = new Set(tracks.map((t) => t.q[t.at]).filter((n) => n !== undefined));
+}
 $("#addwalk").onclick = () => { if (drawn.length < 2) return hint("Draw a path on the stage first."); moments.push({ type: "walk", who: me.id, name: me.rig.name, walk: walkName, tune: { ...walk }, path: drawn.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })) }); drawn = []; changedScene(); };
 function addSay() {
   const t = $("#dline").value.trim(); if (!t) return hint("Type the line in the box above first.");
@@ -487,7 +518,7 @@ $("#atonce").onclick = () => how(false); $("#taketurns").onclick = () => how(tru
 $("#clear").onclick = async () => { if (await askYes("Clear every moment?", "The scene starts empty again.", "Clear it")) { moments = []; changedScene(); } };
 // "All at once" (usual): every character follows their own moments in order, side by side, and a "meet up" holds them
 // until everyone has got there. "Take turns": one moment after another, with ∥ for the ones that happen together.
-let upto = -1, tracks = [], turns = store.get("turns", false), live = new Set();
+let upto = -1, tracks = [], turns = store.get("turns", false), live = new Set(), tclock = 0;
 const onStage = (m) => actors.find((a) => a.id === m.who) || actors.find((a) => a.rig.name === m.name) || me;
 function start(m) {
   as(onStage(m), () => {
@@ -496,32 +527,39 @@ function start(m) {
     if (m.type === "say") speak(m.text, undefined, m.times); if (m.type === "act") act(m.act);
   });
 }
-const done = (m, waited) => { const a = onStage(m); return m.type === "walk" ? !a.path.length : m.type === "say" ? a.wordsT <= 0 : m.type === "act" ? waited > LONG[m.act] : m.type === "wait" ? waited > m.s : true; };
+const done = (m, waited) => { const a = onStage(m); return m.type === "walk" ? !a.path.length : m.type === "say" ? (m.along || a.wordsT <= 0) : m.type === "act" ? waited > LONG[m.act] : m.type === "wait" ? waited > m.s : true; };
+function makeTracks() {
+  const by = new Map();
+  moments.forEach((m, n) => { if (m.type === "meet") return; const a = onStage(m); if (!by.has(a)) by.set(a, []); by.get(a).push(n); });
+  // a meet-up stands in everybody's line
+  moments.forEach((m, n) => { if (m.type === "meet") for (const q of by.values()) q.push(n); });
+  return [...by.entries()].map(([actor, q]) => ({ actor, q: q.sort((x, y) => x - y), at: -1, t: 0, done: new Set() }));
+}
 function begin(i) {
+  if (i === 0) tclock = 0;
   running = i; live = new Set(); tracks = [];
   if (!moments[i]) { running = -1; list(); return; }
   if (turns) {
     upto = i; while (moments[upto + 1]?.together) upto++;
     waited = 0; for (let n = i; n <= upto; n++) { live.add(n); start(moments[n]); }
   } else {
-    const by = new Map();
-    moments.forEach((m, n) => { if (m.type === "meet") return; const a = onStage(m); if (!by.has(a)) by.set(a, []); by.get(a).push(n); });
-    // a meet-up stands in everybody's line
-    moments.forEach((m, n) => { if (m.type === "meet") for (const q of by.values()) q.push(n); });
-    tracks = [...by.values()].map((q) => ({ q: q.sort((x, y) => x - y), at: -1, t: 0 }));
+    tracks = makeTracks();
     for (const t of tracks) step(t);
   }
   list();
 }
-function step(t) { t.at++; t.t = 0; const n = t.q[t.at]; if (n !== undefined && moments[n].type !== "meet") { live.add(n); start(moments[n]); } }
+function step(t) { t.at++; t.t = 0; const n = t.q[t.at]; t.obj = n === undefined ? undefined : moments[n]; if (n !== undefined) t.done.add(moments[n]); if (n !== undefined && moments[n].type !== "meet") { live.add(n); start(moments[n]); } }
 function direct(dt) {
   if (running < 0) return;
-  if (turns) { waited += dt; if (moments.slice(running, upto + 1).every((m) => done(m, waited))) begin(upto + 1); return; }
+  tclock += dt;
+  const talking = (n) => moments[n]?.type === "say" && !moments[n].over && onStage(moments[n]).wordsT > 0; // a character finishes one line before the next begins, unless that line talks over
+  if (turns) { waited += dt; if (moments.slice(running, upto + 1).every((m) => done(m, waited)) && !talking(upto + 1)) begin(upto + 1); return; }
   let moved = false;
   for (const t of tracks) {
+    if (t.at < 0) { step(t); moved = true; continue; }
     const n = t.q[t.at]; if (n === undefined) continue; t.t += dt;
     const ready = moments[n].type === "meet" ? tracks.every((o) => o.q[o.at] === n || o.q[o.at] === undefined || o.q[o.at] > n) : done(moments[n], t.t);
-    if (!ready) continue;
+    if (!ready || talking(t.q[t.at + 1])) continue;
     if (moments[n].type === "meet") { for (const o of tracks) if (o.q[o.at] === n) step(o); } else { live.delete(n); step(t); }
     moved = true;
   }
@@ -549,7 +587,7 @@ $("#rec").onclick = () => {
   if (recorder) return recorder.stop();
   if (!window.MediaRecorder || !view.captureStream) return hint("This browser can't record.");
   const parts = [];
-  recorder = StudioVideo.recorder(view.captureStream(stepped ? fps() : 60));
+  recorder = StudioVideo.recorder(Sound.withAudio(view.captureStream(stepped ? fps() : 60)));
   recorder.ondataavailable = (e) => e.data.size && parts.push(e.data);
   recorder.onstop = async () => { const blob = new Blob(parts, { type: recorder.mimeType }), name = "Animation " + StudioVideo.stamp(); recorder = null; $("#rec").textContent = "● Record"; $("#rec").classList.remove("on"); hint("Saving to the desktop…", true); const r = await StudioVideo.keep(blob, name); hint(""); StudioVideo.tell(r, name); };
   recorder.start(); $("#rec").textContent = "■ Stop and save"; $("#rec").classList.add("on");
@@ -766,13 +804,14 @@ function loop(now) {
     // frame by frame: time moves in whole frames, and nothing is drawn in between
     const frame = 1 / fps();
     if (!stepped || owed >= frame) {
-      const dt = (stepped ? Math.floor(owed / frame) * frame : owed) * +$("#speed").value; owed = stepped ? owed % frame : 0;
+      const dt = (stepped ? Math.floor(owed / frame) * frame : owed) * (window.paused ? 0 : +$("#speed").value); owed = stepped ? owed % frame : 0;
       let left = dt; while (left > 0) { const d = Math.min(left, 1 / 60); for (const a of actors) as(a, () => advance(d)); direct(d); left -= d; }
       for (const a of actors) as(a, () => settle(pose(), dt));
       backdrop($("#scene").value);
       const trail = directing && running < 0 ? drawn : me.path;
       if (trail.length > 1 && !recorder && running < 0) { g.strokeStyle = "#bd72f3aa"; g.lineWidth = 5; g.setLineDash([3, 14]); g.lineCap = "round"; g.beginPath(); trail.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke(); g.setLineDash([]); }
       for (const a of [...actors].sort((p, q) => p.y - q.y)) as(a, () => drawMe());
+      window.overlay?.(g); window.timelineHead?.();
       if (actors.length > 1 && !recorder && running < 0) { g.fillStyle = "#bd72f3"; g.beginPath(); g.moveTo(me.x - 12, me.y + 16); g.lineTo(me.x + 12, me.y + 16); g.lineTo(me.x, me.y + 4); g.fill(); }
     }
   }
@@ -781,5 +820,8 @@ function loop(now) {
 walkUI(); $("#taketurns").classList.toggle("on", turns); $("#atonce").classList.toggle("on", !turns); list(); myChars().then(symbolFriends).then(() => cast()).then(() => rig && hint("Draw on the stage and they follow your finger.")); requestAnimationFrame(loop);
 </script>
 <script src="windows.js"></script>
+<script src="sound.js"></script>
+<script src="episode.js"></script>
+<script src="timeline.js"></script>
 </body>
 </html>

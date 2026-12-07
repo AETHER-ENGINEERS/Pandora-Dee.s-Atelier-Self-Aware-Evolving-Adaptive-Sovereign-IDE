@@ -8,6 +8,43 @@ Source of truth for the two apps:
 - Pandora Dee: https://github.com/AETHER-ENGINEERS/pandora-dee (2.9.9.2 when this was written)
 - Jade Vault: https://github.com/lucky-edgelord/jade-vault (2.18.2 when this was written)
 
+## Coming next
+
+A running list, newest plans first. Tick or move things as they land.
+
+### Animation studio ([what it does now](docs/animation-studio.md))
+
+- [x] Music for scenes from the desktop's song engines and music library
+- [ ] Sound effects from a description, by a sound-effect model on the home computer
+- [ ] Hand-made music and effects: the SPC-VI SNES sound workshop, sending what it makes straight to the studio
+- [ ] Words from a voice clip: optional transcription, so a line can show what was said without typing it
+- [ ] A camera: close-ups, zoom and pan in a scene
+- [ ] A shared library of characters, scenes, sounds and pictures across devices, findable by every studio and game
+- [ ] Dress-up builder from original parts
+- [ ] Characters around SEASIDE: chat emoji and stickers, desktop companions, loading animations
+- [ ] Picture engine filling hidden areas and giving new poses joints automatically
+- [ ] Sending a character or scene to someone in the family to play with or remix
+
+### Making games
+
+- [ ] Large scrolling maps
+- [ ] Blocks of logic to lift from one game into another, and "make my own copy" on any game
+- [ ] A symbol and alphabet palette that takes any script
+- [ ] Building web pages and games from a description, with the result open to change
+
+### Toddler mode
+
+- [ ] Its own storage for files, pictures, music, notes and games, and its own trash with undo
+- [ ] Switches by part of SEASIDE, with presets
+- [ ] AI from local models only by default (cloud a separate switch), told that unusual strings of symbols carry intent
+- [ ] Clear, entertaining progress while things are being made
+- [ ] Look-ups where pictures never leave the desktop: only a short description is searched
+- [ ] Ad, redirect and app-install blocking in the browser; media never sent out
+
+### Setup
+
+- [ ] The future client app's setup wizard offers ffmpeg (and other helpers) per platform
+
 ## Phase 1: done (3.1.0 test)
 
 Hangout, characters on the desktop, cut-out art, a movable and customizable dock, rebindable
