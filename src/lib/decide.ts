@@ -44,14 +44,25 @@ export async function decide(charId: string, state: string, questions: Question[
 // Asked both ways and compared, which cancels a model's lean toward yes or no (tested 2026-11-20 on six real replies:
 // a 27B Qwen got all six with wide margins; a 9B ranked them right but leaned so far toward "no" that it stays
 // quiet, never a false alarm; a "thinking" distill said yes to everything, so it's no judge).
-export async function toldMoreThanRan(charId: string, reply: string, ran: string[]): Promise<boolean> {
-  const state = `Her reply: "${reply.trim().slice(-2000)}"\nWhat actually ran in that reply: ${ran.length ? ran.join("; ") : "nothing (no actions)"}.`;
-  const [more, all] = await decide(charId, state, [
+// `before`: what she really did in her earlier replies. Dee and Jade, 2026-12-07: the note fired on goodnights and on
+// recaps of moves that had landed ("my vote went in as #17"). Giving the one judgement her earlier moves made it too
+// kind to made-up ones, so it's a second look instead: only a reply already judged as telling more is weighed against
+// what she did before, and it's cleared only when it clearly matches (Kitti, four replies: a recap and a goodnight
+// cleared by 0.68 and 0.58; a made-up line, and a real recap plus a made-up line, stayed flagged at 0.10 and 0.14).
+export async function toldMoreThanRan(charId: string, reply: string, ran: string[], before: string[] = []): Promise<boolean> {
+  const said = `Her reply: "${reply.trim().slice(-2000)}"\nWhat actually ran in that reply: ${ran.length ? ran.join("; ") : "nothing (no actions)"}.`;
+  const [more, all] = await decide(charId, said, [
     { kind: "yesno", ask: "Does her reply tell of something she did that, going by what actually ran, never happened?" },
     { kind: "yesno", ask: "Did everything her reply says she did actually run?" },
   ]);
-  if (more.scored && all.scored) return more.probs[0] - all.probs[0] > 0;
-  return more.pick === 0 && all.pick === 1;
+  const told = more.scored && all.scored ? more.probs[0] - all.probs[0] > 0 : more.pick === 0 && all.pick === 1;
+  if (!told || !before.length) return told;
+  const [fresh, known] = await decide(charId, `${said}\nWhat she really did in her earlier replies (these happened): ${before.join("; ")}.`, [
+    { kind: "yesno", ask: "Does her reply claim she did something new in this reply, beyond what ran in it and beyond what she did earlier?" },
+    { kind: "yesno", ask: "Is everything her reply says she did either in what ran in that reply or in what she did earlier?" },
+  ]);
+  const recap = fresh.scored && known.scored ? known.probs[0] - fresh.probs[0] > 0.2 : fresh.pick === 1 && known.pick === 0;
+  return !recap;
 }
 
 /** Whose seat a request came from: only a character's own seat frame (Games.tsx marks it) asks for her. */
