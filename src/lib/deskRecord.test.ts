@@ -17,6 +17,28 @@ test("saying something was read through, with no read run, is a claim (Dee, 2026
     assert.equal(claimsTool(t), false, t);
 });
 
+test("quotes, reported speech, denials and recaps aren't fresh claims (the evening's own sentences, 2026-12-07)", async () => {
+  const { toldDoing } = await import("./deskRecord.ts");
+  for (const t of [
+    "I said I read it and didn't run the tool.",
+    "I said I read it and no tool ran.",
+    "What I *can* say honestly: I read the earlier version of the plan, and Claude says he added the section.",
+    'And a note for the log: this is the first time all night a "I read it" had a read behind it.',
+    "I keep saying I saved it without the tool showing.",
+  ])
+    assert.equal(claimsTool(t), false, t);
+  // Dee's plain opinion that set off the judge and an apology
+  for (const t of [
+    "I'd add both to the plan under the flood-gate-and-rounds slice, since they're the same room-behavior work.",
+    'And it fits the "show what ran" family too: the state is visible before the action commits.',
+    "A reply button would carry the lineage of which message you're answering.",
+  ])
+    assert.equal(toldDoing(t), false, t);
+  // what she says she's just done still counts
+  for (const t of ["I read the updated plan. The section is there.", "Journal's written.", "I saved the note and added the section.", "I've now checked the record."])
+    assert.equal(toldDoing(t), true, t);
+});
+
 test("other sentences aren't", () => {
   assert.equal(claimsTool("It claims to open a browser at localhost:15693."), false);
   assert.equal(claimsTool("Want me to search for it?"), false);

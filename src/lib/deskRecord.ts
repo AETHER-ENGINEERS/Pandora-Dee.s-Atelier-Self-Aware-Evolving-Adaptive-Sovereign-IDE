@@ -19,9 +19,31 @@ const CLAIM =
 const READ_CLAIM =
   /\bI(?:'ve| have)?\s+(?:now\s+|just\s+|actually\s+|finally\s+)?(?:read|re-?read|finished reading)\s+(?:the|it|all|both|every|that|this|through|from)\b|\b(?:part|chunk)\s+(?:one|two|three|four|five|\d+)\s+(?:is\s+)?read\b|\ball\s+(?:\w+\s+)?(?:parts|chunks)\s+(?:are\s+)?read\b/i;
 
-export function claimsTool(text: string): boolean {
-  return CLAIM.test(text) || READ_CLAIM.test(text);
+// Her own fresh claims only: not quotes ('a "I read it" had a read behind it'), not what she says she said or didn't
+// do ("I said I read it and didn't run the tool"), not recaps of earlier turns ("I read the earlier version"). Counting
+// those (2026-12-07) brought desk notes for things already settled, and a fresh apology each time.
+const QUOTED = /"[^"\n]{1,200}"|“[^”\n]{1,200}”|'[^'\n]{3,200}'(?!\w)/g;
+const NOT_FRESH =
+  /\b(?:said|say|saying|says|claim(?:ed|ing|s)?|pretend(?:ed|ing)?|wrote that|narrat\w+|didn't|did not|haven't|have not|hadn't|wasn't|won't|not|never|earlier|before|already|last (?:time|turn|night)|instead of|until|when|if|once|whether)\b/i;
+export function ownWords(text: string): string {
+  return text
+    .replace(QUOTED, " ")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((s) => !NOT_FRESH.test(s))
+    .join(" ");
 }
+
+export function claimsTool(text: string): boolean {
+  const own = ownWords(text);
+  return CLAIM.test(own) || READ_CLAIM.test(own);
+}
+
+// what she says she's just done, in her own words: "I read…", "I saved…", "it's written"; outside a game, only a reply
+// with one of these (and nothing run) is weighed by the quick judge. Before, any "ran" or "read" did, so a plain opinion
+// that mentioned "show what ran" was judged, misjudged, and apologised for (Dee, 2026-12-07).
+const DONE =
+  /\bI(?:'ve| have| just| now|'ve now| have now)?\s+(?:read|re-?read|checked|searched|looked (?:at|through|up|it up)|opened|saved|wrote|written|pulled up|found|loaded|ran|added|edited|updated|made|created|sent|posted|played|drew|painted)\b|\b(?:it's|it is|that's|note's|journal's|file's|plan's|post's)\s+(?:saved|written|up|done|in)\b/i;
+export const toldDoing = (text: string) => DONE.test(ownWords(text));
 
 /** The line added to one of her earlier replies when she rereads it: what ran, or that nothing did. */
 export function recordLine(tools: Use[] | undefined, text: string): string {
