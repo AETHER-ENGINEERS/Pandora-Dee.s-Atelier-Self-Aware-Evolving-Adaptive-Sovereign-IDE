@@ -40,6 +40,8 @@ import { openMenu, openMenuAt, type MenuItem } from "../ui/ContextMenu.tsx";
 import { useWidth } from "../ui/hooks.ts";
 import { Visualizer, importPresets, milkdropPresets } from "./Visualizer.tsx";
 import { WorldRadio } from "./WorldRadio.tsx";
+import { Equalizer } from "./Equalizer.tsx";
+import { SlidersVertical } from "lucide-react";
 import { SongMaker } from "./SongMaker.tsx";
 import { openSongInfo, SongInfoHost } from "../ui/SongInfo.tsx";
 import { placeItems } from "../ui/Properties.tsx";
@@ -410,6 +412,7 @@ export function MusicApp() {
       <SongInfoHost />
       <PlayWhereHost />
       {prefs.showQueue ? <QueueView onClose={() => setPrefs({ showQueue: false })} infoOf={infoOf} /> : null}
+      {prefs.showEq ? <Equalizer onClose={() => setPrefs({ showEq: false })} /> : null}
       <footer className="now-playing">
         <div className="np-art" onContextMenu={(e) => cur && openMenu(e, nowMenu())}>{cur && coverOf(cur) ? <img src={coverOf(cur)} alt="" /> : <Disc3 size={28} className="faint" />}</div>
         <div className="np-meta" onContextMenu={(e) => cur && openMenu(e, nowMenu())}>
@@ -498,6 +501,16 @@ export function MusicApp() {
             onClick={vizMenu}
           >
             <Maximize2 size={15} />
+          </button>
+          <button
+            className={`icon-btn${prefs.showEq ? " on" : ""}`}
+            aria-label="Equalizer"
+            aria-pressed={Boolean(prefs.showEq)}
+            data-tip-up=""
+            data-tip="Equalizer: fifteen bands"
+            onClick={() => setPrefs({ showEq: !prefs.showEq })}
+          >
+            <SlidersVertical size={15} />
           </button>
           <button
             className={`icon-btn${prefs.showQueue ? " on" : ""}`}
