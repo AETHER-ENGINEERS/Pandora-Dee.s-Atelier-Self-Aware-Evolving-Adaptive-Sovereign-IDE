@@ -46,6 +46,11 @@ test("loop breaker catches repeats and long streaks", () => {
   assert.equal(loopCheck(hist, "Something new entirely, about cats.", 6, true), "streak");
   assert.equal(loopCheck(hist, "Something new entirely, about cats.", 6, false), "ok");
   assert.equal(loopCheck(hist, "Anything", 16, false), "cap");
+  // a big room: everyone gets to answer once before the loop breaker pauses, and the cap grows with it
+  assert.equal(loopCheck(hist, "Something new entirely, about cats.", 6, true, 10), "ok");
+  assert.equal(loopCheck(hist, "Something new entirely, about cats.", 10, true, 10), "streak");
+  assert.equal(loopCheck(hist, "Anything", 16, false, 10), "ok");
+  assert.equal(loopCheck(hist, "Anything", 20, false, 10), "cap");
   assert.ok(similarity("a b c d", "a b c d") > 0.9);
   assert.equal(streakOf([msg({ kind: "human" }), msg({}), msg({}), msg({ pass: true })]), 2);
   // a character voiced from outside counts like a person: the count starts again after them

@@ -22,6 +22,14 @@ export type MusicPrefs = {
   askWhere?: boolean;
   /** Songs run straight into each other: the next one waits loaded, and a song's silent last stretch is skipped. */
   gapless?: boolean;
+  /** The equalizer: fifteen gains in dB (low to high), and whether it is on (lib/equalizer.ts). */
+  eq?: number[];
+  eqOn?: boolean;
+  /** The equalizer is showing above the player. */
+  showEq?: boolean;
+  /** After a reload (a patch, a restart), music that was playing carries on by itself from the same second (on unless
+   *  switched off): quiet in the house isn't the same as nothing happening. */
+  resume?: boolean;
   /** Lower the music while a character speaks. */
   duck: boolean;
   /** When a new song starts, the character in focus may say something about it (uses the AI). */

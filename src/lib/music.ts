@@ -10,6 +10,7 @@ import { pack, unpack, type Saved } from "./musicPlace.ts";
 import { previousRun, runKey } from "./musicRuns.ts";
 import { placeInQueue, type QueueWhere } from "./queueOps.ts";
 import { albumHome } from "./albumGroups.ts";
+import { EQ_BANDS, EQ_FLAT, EQ_Q, cleanGains } from "./equalizer.ts";
 import { LEAD, QUIET, TAIL, peakOf, quietEnding, upcoming } from "./gapless.ts";
 
 export type { MusicPlaylist, MusicPrefs, Station } from "./musicPrefs.ts";
@@ -48,6 +49,7 @@ let audio: HTMLAudioElement | null = null;
 let ctx: AudioContext | null = null;
 let gain: GainNode | null = null;
 let analyser: AnalyserNode | null = null;
+let bands: BiquadFilterNode[] = [];
 let ducked = false;
 
 /** A player for one song. There are two: the one playing and, with gapless on, the next song waiting beside it;
@@ -62,7 +64,7 @@ function makePlayer(): HTMLAudioElement {
     useMusic.setState({ position: el.currentTime, duration: Number.isFinite(el.duration) ? el.duration : 0 });
     watchEnd();
   });
-  el.addEventListener("play", () => mine() && useMusic.setState({ playing: true, error: "" }));
+  el.addEventListener("play", () => mine() && ((meant = true), useMusic.setState({ playing: true, error: "" })));
   el.addEventListener("pause", () => mine() && useMusic.setState({ playing: false }));
   // a station that keeps playing: its next drop gets a fresh round of reconnecting
   el.addEventListener("playing", () => mine() && (clearTimeout(radio.stall), (radio.since = Date.now())));
@@ -245,8 +247,21 @@ function chain() {
   analyser = ctx.createAnalyser();
   analyser.fftSize = 2048;
   analyser.smoothingTimeConstant = 0.8;
-  gain.connect(analyser);
+  // volume → fifteen equalizer bands → analyser, so the visualizers show what is heard
+  let tail: AudioNode = gain;
+  bands = EQ_BANDS.map((hz) => {
+    const f = ctx!.createBiquadFilter();
+    f.type = "peaking";
+    f.frequency.value = hz;
+    f.Q.value = EQ_Q;
+    f.gain.value = 0;
+    tail.connect(f);
+    tail = f;
+    return f;
+  });
+  tail.connect(analyser);
   analyser.connect(ctx.destination);
+  applyEq();
   wire(element());
   wire(spare);
   applyVolume();
@@ -328,6 +343,13 @@ export function tune(st: Station) {
   window.setTimeout(() => playList([{ kind: "radio", ...st }], 0), 450);
 }
 
+/** The equalizer's gains onto the bands (flat while it is off). */
+function applyEq() {
+  if (!ctx || !bands.length) return;
+  const g = prefs().eqOn ? cleanGains(prefs().eq) : EQ_FLAT;
+  bands.forEach((f, i) => f.gain.setTargetAtTime(g[i], ctx!.currentTime, 0.03));
+}
+
 function applyVolume() {
   const v = prefs().volume * (ducked && prefs().duck ? 0.3 : 1);
   if (gain && ctx) gain.gain.setTargetAtTime(v, ctx.currentTime, 0.25);
@@ -344,6 +366,7 @@ speech.subscribe(() => {
 });
 useDesk.subscribe((s, p) => {
   if (s.music?.volume !== p.music?.volume || s.music?.duck !== p.music?.duck) applyVolume();
+  if (s.music?.eq !== p.music?.eq || s.music?.eqOn !== p.music?.eqOn) applyEq();
 });
 
 // ---------- library ----------
@@ -427,15 +450,17 @@ export function onStart(fn: (it: Item) => void) {
   return () => listeners.delete(fn);
 }
 
-async function start(i: number, at = 0) {
+/** Start a song; false when the browser wouldn't let sound start without a click. */
+async function start(i: number, at = 0): Promise<boolean> {
   const it = mu().queue[i];
-  if (!it) return;
+  if (!it) return true;
   if (it.kind === "radio" && !allowed(desk().privacy, "web")) {
     useMusic.setState({ error: blockedBecause(desk().privacy, "web") });
-    return;
+    return true;
   }
   chain();
-  await ctx?.resume();
+  // without a click, Firefox can leave this waiting for good: wait a moment, not forever
+  await Promise.race([ctx?.resume(), new Promise((r) => setTimeout(r, 600))]).catch(() => undefined);
   dropSpare();
   const a = element();
   useMusic.setState({ index: i, position: 0, duration: it.kind === "track" ? it.duration : 0, error: "" });
@@ -443,13 +468,21 @@ async function start(i: number, at = 0) {
   // carrying on after a reload: the same second of the same song
   if (at > 0 && it.kind === "track") a.addEventListener("loadedmetadata", () => (a.currentTime = Math.min(at, Math.max(0, a.duration - 1))), { once: true });
   applyVolume();
+  let started = true;
   try {
     await a.play();
-  } catch {
-    /* the error event explains */
+  } catch (e) {
+    started = (e as { name?: string })?.name !== "NotAllowedError"; // anything else: the error event explains
   }
+  // the song plays into the equalizer and volume: if they're still asleep, it's silent, which is as good as blocked
+  if (started && ctx && ctx.state === "suspended") {
+    a.pause();
+    started = false;
+  }
+  if (started) meant = true;
   mediaSession(it);
   for (const fn of listeners) fn(it);
+  return started;
 }
 
 /** Play these (a list, an album, a station), starting at `at`. `inOrder` keeps the order given even when shuffle is on. */
@@ -591,11 +624,13 @@ export function toggle() {
   if (!a.getAttribute("src")) return void start(mu().index, mu().position);
   chain();
   void ctx?.resume();
+  meant = a.paused;
   if (a.paused) void a.play();
   else a.pause();
 }
 
 export function pause() {
+  meant = false;
   audio?.pause();
 }
 
@@ -605,6 +640,7 @@ export async function next(auto = false) {
   if (auto && prefs().repeat === "one") return start(index);
   if (index + 1 < queue.length) return start(index + 1);
   if (prefs().repeat === "all" || !auto) return start(0);
+  meant = false;
   useMusic.setState({ playing: false });
 }
 
@@ -663,6 +699,7 @@ export function seek(seconds: number) {
 }
 
 export function stop() {
+  meant = false;
   dropSpare();
   if (!audio) return;
   audio.pause();
@@ -748,8 +785,11 @@ export function nowPlayingText(): string {
 }
 
 // ---------- carrying on after a reload ----------
-// The queue, which song and how far in, kept on this device (musicPlace.ts). It comes back paused: browsers don't
-// let a page start sound by itself, so Play carries on from there.
+// The queue, which song and how far in, and whether it was playing, kept on this device (musicPlace.ts). Music that
+// was playing carries on by itself from the same second (prefs().resume, on unless switched off): a patch or a
+// restart shouldn't leave the house silent while someone sleeps. If the browser won't let a page start sound by
+// itself, it carries on at the first click or key anywhere, and says how to allow it. One tab carries on, not every
+// tab open on this device.
 
 const PLACE_KEY = "pdd-music-place";
 // The queue is kept apart from the place in it: a shuffled library is thousands of songs, written only when the queue
@@ -763,7 +803,8 @@ function restorePlace() {
   if (mu().queue.length) return;
   let saved: unknown = null;
   try {
-    const place = JSON.parse(localStorage.getItem(PLACE_KEY) ?? "null") as { v?: number; i?: number; at?: number } | null;
+    const place = JSON.parse(localStorage.getItem(PLACE_KEY) ?? "null") as { v?: number; i?: number; at?: number; p?: boolean } | null;
+    wasPlaying = !!place?.p;
     // older pages kept the queue in the place itself (v1); now it's beside it (v2)
     if (place?.v === 2) {
       const q = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? "null") as { q?: unknown[] } | null;
@@ -777,6 +818,31 @@ function restorePlace() {
   const it = back.queue[back.index];
   useMusic.setState({ queue: back.queue, index: back.index, position: back.position, duration: it?.kind === "track" ? it.duration : 0, playing: false });
   savedQueue = mu().queue; // as it was read back: nothing to write again
+  if (wasPlaying && prefs().resume !== false) void carryOn(back.index, back.position);
+}
+
+let wasPlaying = false;
+/** Whether the music is meant to be playing: set by starting a song and by play/pause, never by the player stopping
+ *  because the page is going away. This is what carries over a reload. */
+let meant = false;
+/** Pick up where it was. Only one tab on this device does (a lock held for the page's life). */
+async function carryOn(i: number, at: number) {
+  const locks = (navigator as unknown as { locks?: { request: (n: string, o: { ifAvailable: boolean }, f: (l: unknown) => Promise<void>) => Promise<void> } }).locks;
+  if (locks) {
+    const got = await new Promise<boolean>((res) => void locks.request("pdd-music-carry-on", { ifAvailable: true }, (l) => (res(!!l), l ? new Promise<void>(() => undefined) : Promise.resolve())).catch(() => res(true)));
+    if (!got) return;
+  }
+  if (await start(i, at)) return;
+  useMusic.setState({
+    error: "The music was playing before the reload. Your browser didn't let it start by itself, so it carries on at your next click or key anywhere. To let it carry on even while you're away: in Firefox, click the icon left of the address, then Autoplay → Allow Audio and Video.",
+  });
+  const go = () => {
+    removeEventListener("pointerdown", go, true);
+    removeEventListener("keydown", go, true);
+    if (!mu().playing && mu().index === i) void start(i, mu().position || at).then((ok) => ok && useMusic.setState({ error: "" }));
+  };
+  addEventListener("pointerdown", go, true);
+  addEventListener("keydown", go, true);
 }
 
 let lastSaved = 0;
@@ -809,7 +875,10 @@ function saveQueue(now = false) {
   if (!queueTimer) queueTimer = idle(write);
 }
 
+let leaving = false;
 function savePlace(closing = false) {
+  // once the page is going, its player stopping isn't someone pressing pause: keep "it was playing" as it was saved
+  if (leaving) return;
   lastSaved = Date.now();
   try {
     // not over what was saved before it has been read back (a station tuned before the library is read is fine)
@@ -826,7 +895,7 @@ function savePlace(closing = false) {
     }
     // a new queue is set a moment before its song is chosen: wait for that
     if (index < 0) return;
-    localStorage.setItem(PLACE_KEY, JSON.stringify({ v: 2, i: index, at: Math.max(0, Math.floor(position)), n: queue.length }));
+    localStorage.setItem(PLACE_KEY, JSON.stringify({ v: 2, i: index, at: Math.max(0, Math.floor(position)), n: queue.length, p: meant }));
     saveQueue(closing);
   } catch {
     /* full or blocked: it just won't carry on */
@@ -835,10 +904,11 @@ function savePlace(closing = false) {
 
 if (typeof window !== "undefined") {
   useMusic.subscribe((now, was) => {
-    if (now.queue !== was.queue || now.index !== was.index) savePlace();
+    if (now.queue !== was.queue || now.index !== was.index || now.playing !== was.playing) savePlace();
     else if (now.position !== was.position && Date.now() - lastSaved > 5000) savePlace();
   });
-  addEventListener("pagehide", () => savePlace(true));
+  addEventListener("pagehide", () => (savePlace(true), (leaving = true)));
+  addEventListener("pageshow", (e) => (e as PageTransitionEvent).persisted && (leaving = false)); // back from the browser's cache
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && savePlace(true));
   // something to carry on with: read the library (that puts the queue back) without waiting for the Music window
   try {

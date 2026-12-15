@@ -47,9 +47,12 @@ export type Attachment = { name: string; path: string; mime: string; size: numbe
 
 export const isImage = (a: Attachment) => a.mime.startsWith("image/");
 
-export const MAX_IN_ROOM = 6;
+// No cap on how many can be in a room (the user, 2026-12-13): everyone who's invited comes in.
+// The loop breaker grows with the room, so in a big room everyone can still answer once before it pauses for you.
 export const STREAK_LIMIT = 6;
 export const HARD_CAP = 16;
+export const streakLimit = (inRoom = 1) => Math.max(STREAK_LIMIT, inRoom);
+export const hardCap = (inRoom = 1) => Math.max(HARD_CAP, inRoom * 2);
 export const PASS = "(pass)";
 
 /** Characters named in the text, in the order they appear. "everyone" means all of them. */
@@ -104,19 +107,19 @@ export function similarity(a: string, b: string) {
 export type LoopVerdict = "ok" | "repeat" | "streak" | "cap";
 
 /** Checked after each character reply during "let them talk". */
-export function loopCheck(history: Message[], reply: string, streak: number, loopBreak: boolean): LoopVerdict {
-  if (streak >= HARD_CAP) return "cap";
+export function loopCheck(history: Message[], reply: string, streak: number, loopBreak: boolean, inRoom = 1): LoopVerdict {
+  if (streak >= hardCap(inRoom)) return "cap";
   if (!loopBreak) return "ok";
   const recent = history.filter((m) => m.kind === "character" && !m.pass).slice(-6);
   if (reply.trim().length > 12 && recent.some((m) => similarity(m.text, reply) >= 0.6)) return "repeat";
-  if (streak >= STREAK_LIMIT) return "streak";
+  if (streak >= streakLimit(inRoom)) return "streak";
   return "ok";
 }
 
-export function loopNotice(v: Exclude<LoopVerdict, "ok">) {
+export function loopNotice(v: Exclude<LoopVerdict, "ok">, inRoom = 1) {
   if (v === "repeat") return "Loop breaker: that was close to something already said, so the conversation paused before it went in circles. Say something to pick it back up.";
-  if (v === "streak") return `Loop breaker: the characters have spoken ${STREAK_LIMIT} times without you, so they're pausing for you (it saves tokens, too).`;
-  return `Paused after ${HARD_CAP} replies in a row. Say something to continue.`;
+  if (v === "streak") return `Loop breaker: the characters have spoken ${streakLimit(inRoom)} times without you, so they're pausing for you (it saves tokens, too).`;
+  return `Paused after ${hardCap(inRoom)} replies in a row. Say something to continue.`;
 }
 
 /** Characters' replies since the last human message. */

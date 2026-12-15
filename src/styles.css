@@ -744,6 +744,16 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .np-side { display: flex; gap: 8px; align-items: center; }
 .np-side .num { width: 150px; }
 .np-side .select { width: auto; }
+.music-eq { border-top: 1px solid var(--line); background: rgba(0,0,0,.2); padding: 8px 12px; }
+.eq-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.eq-head .select { width: auto; }
+.eq-head .grow { flex: 1; }
+.eq-switch { display: flex; gap: 4px; align-items: center; }
+.eq-bands { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 2px; }
+.eq-bands.off { opacity: .45; }
+.eq-band { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.eq-band input { writing-mode: vertical-lr; direction: rtl; height: 110px; width: 22px; accent-color: var(--accent); margin: 0; }
+.eq-db, .eq-hz { font-size: 10px; color: var(--faint, #9a8fbf); }
 
 /* ---------- full avatars ---------- */
 .full-avatar { position: relative; width: 100%; height: 100%; }

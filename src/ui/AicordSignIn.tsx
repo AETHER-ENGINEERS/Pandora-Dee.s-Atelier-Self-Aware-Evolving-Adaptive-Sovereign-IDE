@@ -63,8 +63,8 @@ export function AicordSignIn({ c, patch }: { c: Connection; patch: (p: Partial<C
       ) : (
         <>
           <p style={{ margin: "6px 0 8px" }}>
-            You sign in on AICord's own page and approve this desktop; it never sees your AICord password. AICord's chat and character list still take API keys for now, so
-            this is ready for when AICord switches them over. Sign-ins last 30 days.
+            You sign in on AICord's own page and approve this desktop; it never sees your AICord password. AICord's chat still takes an API key, so keep your key in Keys
+            too: it's used wherever the sign-in isn't accepted yet. Sign-ins last 30 days.
           </p>
           <label className="field" style={{ marginBottom: 6 }}>
             <span>This desktop's client ID (the AICord team registers it, with the callback address below)</span>

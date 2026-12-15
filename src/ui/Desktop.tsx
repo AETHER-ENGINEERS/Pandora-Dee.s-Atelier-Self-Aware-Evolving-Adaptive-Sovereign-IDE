@@ -1,6 +1,7 @@
 import { startSideGrips } from "../lib/sideGrip.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { startHeartbeat } from "../lib/heartbeat.ts";
+import { startAtelierWatch } from "../lib/atelierWatch.ts";
 import { startMemory, useUnloaded } from "../lib/memory.ts";
 import { Check, Download, GripVertical, LayoutGrid } from "lucide-react";
 import { APPS, desk, inToddler, useDesk, type AppId } from "../lib/store.ts";
@@ -163,6 +164,8 @@ export function Desktop() {
     startMemory();
     // characters with a heartbeat check in on their own (each beat taken by one device)
     startHeartbeat();
+    // Pandora's Atelier checks in here; if it goes quiet, or its daily round stops, the desktop says so
+    startAtelierWatch();
     // pinches zoom SEASIDE, two-finger taps are right-clicks, and right-clicks get SEASIDE's menus
     startGestures();
     const backups = startBackupSchedule();
