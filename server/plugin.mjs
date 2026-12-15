@@ -27,6 +27,7 @@ import { createEngine } from "./engine.mjs";
 import { createUngoogled, DOWNLOADS } from "./ungoogled.mjs";
 import { createVecMem } from "./vecmem.mjs";
 import { createMcpStdio } from "./mcpstdio.mjs";
+import { createNgit } from "./ngit.mjs";
 import { createResidentKeys } from "./residentKeys.mjs";
 import { createHeart } from "./heart.mjs";
 import { createDeskState } from "./deskState.mjs";
@@ -188,6 +189,8 @@ export function deskServer() {
   });
   const modules = createModules({ dataDir: () => dataDir, importXdc: (bytes, name) => library().importAny(bytes, name) });
   const stdio = createMcpStdio();
+  // ngit-reader: Nostr-hosted git repos read through an MCP server (see ngit.mjs)
+  const ngit = createNgit({ stdio, config: readConfig().ngitReader });
   // Media Theatre: videos kept in the vault (see theater.mjs)
   const theater = createTheater({ vaultDir: () => path.join(dataDir, "vault") });
   // videos recorded in the animation studio, kept on a Theatre shelf (studioVideo.mjs)
@@ -596,6 +599,20 @@ export function deskServer() {
         }
         if (parts[1] === "stop" && m === "POST") return send(res, 200, { stopped: stdio.stop(String(b.id || "")) });
         if (parts[1] === "status" && m === "POST") return send(res, 200, { ...stdio.status(String(b.id || "")), print, allowed: Boolean(stdioAllowed()[print]) });
+      } catch (e) {
+        return send(res, e?.status ?? 400, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (parts[0] === "ngit") {
+      if (!fromOwnPage(req)) return send(res, 403, { error: PAGES_ONLY });
+      try {
+        if (parts[1] === "tools" && m === "GET") return send(res, 200, await ngit.tools());
+        if (parts[1] === "config" && m === "GET") return send(res, 200, ngit.config());
+        if (parts[1] === "call" && m === "POST") {
+          const b = JSON.parse((await readBody(req, 20_000_000)).toString("utf8") || "{}");
+          return send(res, 200, await ngit.call(String(b.name || ""), b.args ?? {}));
+        }
+        return send(res, 404, { error: "No such ngit route." });
       } catch (e) {
         return send(res, e?.status ?? 400, { error: e instanceof Error ? e.message : String(e) });
       }

@@ -219,6 +219,10 @@ npm run build   # typecheck and build to dist/
 
 Code map: `src/lib` is the logic (store, model connections, agent loop, tools, MCP client, bridges, privacy, flood gate, shell, voice); `src/apps` is one file per window; `src/ui` is the desktop, windows, menus and lock screen. `public/classic/pandora-dee.html` is the original page, untouched.
 
+### ngit-reader bridge
+
+The local server can expose an MCP bridge for [ngit-reader](https://gitworkshop.dev), a read-only MCP server for Nostr-hosted git repos (NIP-34 / gitworkshop.dev). Because ngit-reader is not published on npm, it is opt-in: set `ngitReader` in `pdd.config.json` to either a stdio command or an HTTP endpoint. When configured, the desktop serves `/api/ngit/tools`, `/api/ngit/config`, and `/api/ngit/call`, reusing the existing `createMcpStdio` host. See `server/ngit.mjs` and `server/ngit.test.mjs`.
+
 ### Vector's app inside the desktop
 
 The Vector window can show Vector's own app: its interface, served by the desktop, and its engine, running hidden on the computer with the desktop. It's Vector built from its source with a small host mode added (`vector-host/`): with its own identifier and data folder (`<data folder>/vector-host`), it never touches the data, the single-instance lock or the `vector://` links of a Vector you already have. The desktop starts it when the window opens; its bridge talks only to this computer, with a token made for each run. File pickers use the browser's own (the file goes to the desktop, then to Vector); folders, saving to a chosen place and Vector's updater aren't available there, so update by rebuilding.
