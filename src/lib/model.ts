@@ -24,11 +24,34 @@ export type Connection = {
   oauth?: { clientId: string; scopes: string[]; tokenName: string; expires?: number; scope?: string };
 };
 
+const aicordSpare = new Map<string, string>(); // a sign-in token → the API key that stands by for it
+const aicordWantsKey = new Set<string>(); // address + token pairs AICord has refused the sign-in for
+
+/** One request to AICord: with the sign-in where it's accepted, otherwise with the API key standing by. Which addresses
+ *  take only a key is remembered, so it's asked once. */
+async function aicordFetch(c: Connection, url: string, auth: string, init: { method?: string; body?: string; signal?: AbortSignal }): Promise<Response> {
+  const signedIn = auth.startsWith("Bearer ");
+  const spare = signedIn ? aicordSpare.get(auth) : undefined;
+  const seen = `${url} ${auth}`;
+  const send = (a: string) => outbound(url, { ...init, headers: authHeaders("aicord", a) }, c.via);
+  if (spare && aicordWantsKey.has(seen)) return send(spare);
+  const res = await send(auth);
+  if (!signedIn || (res.status !== 401 && res.status !== 403)) return res;
+  if (!spare)
+    throw new Error(`${c.label}: AICord doesn't accept the sign-in here yet (its chat takes an API key). Add your key in Keys as ${c.keyName || "AICORD_API_KEY"}; the sign-in stays for what does accept it.`);
+  aicordWantsKey.add(seen);
+  return send(spare);
+}
+
 /** What goes in the Authorization header for this connection: its key from Keys, or its sign-in token. */
 export function credential(c: Connection, env: Record<string, string>): string {
   if (c.kind === "aicord" && c.auth === "oauth") {
     const t = env[c.oauth?.tokenName || "AICORD_OAUTH_TOKEN"] ?? "";
-    return t ? `Bearer ${t}` : "";
+    const key = c.keyName ? env[c.keyName] ?? "" : "";
+    if (!t) return key;
+    // not every AICord address accepts a sign-in yet: the API key, if there is one, stands by (aicordFetch)
+    if (key) aicordSpare.set(`Bearer ${t}`, key);
+    return `Bearer ${t}`;
   }
   return c.keyName ? env[c.keyName] ?? "" : "";
 }
@@ -223,7 +246,7 @@ export async function listModels(c: Connection, key: string, signal?: AbortSigna
     return (data.models ?? []).map((m) => m.name).sort();
   }
   if (c.kind === "aicord") {
-    const res = await outbound(`${base(c.baseUrl)}/characters`, { headers: authHeaders(c.kind, key), signal }, c.via);
+    const res = await aicordFetch(c, `${base(c.baseUrl)}/characters`, key, { signal });
     if (!res.ok) throw await failure(res, c.label);
     const data = (await res.json()) as { id: string; name?: string }[];
     const names: string[] = [];
@@ -488,12 +511,7 @@ export async function streamOnce(
     if (!find()) await listModels(c, key, signal).catch(() => undefined);
     const id = find();
     if (!id) throw new Error(`AICord: there's no character called ${model} on this account. Load the list in Settings → AI and pick one.`);
-    const res = await outbound(`${base(c.baseUrl)}/chat`, {
-      method: "POST",
-      headers: authHeaders(c.kind, key),
-      body: JSON.stringify({ character: id, messages: toAICord(turns) }),
-      signal,
-    }, c.via);
+    const res = await aicordFetch(c, `${base(c.baseUrl)}/chat`, key, { method: "POST", body: JSON.stringify({ character: id, messages: toAICord(turns) }), signal });
     if (!res.ok) throw await failure(res, c.label);
     const j = (await res.json()) as { text?: string };
     if (j.text) onToken(j.text);
