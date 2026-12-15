@@ -4,10 +4,42 @@
 // https://docs.aicordapp.com/api/authentication
 
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import https from "node:https";
+
+// The token exchange goes over IPv4 first: on some home connections a POST to AICord over IPv6 is never answered
+// (reading pages works, so nothing looks wrong), and the sign-in tab just sits loading. It also gives up in good time.
+// A second try over any address is made only when the first never connected, since a code can be used just once.
+function post(url, form, family) {
+  return new Promise((ok, no) => {
+    const body = form.toString();
+    const req = https.request(url, { method: "POST", family, timeout: 30_000, headers: { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": Buffer.byteLength(body), Accept: "application/json", "User-Agent": "PandoraDeeDesktop/3.16" } }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (d) => (text += d.length + text.length > 100_000 ? "" : d));
+      res.on("end", () => ok({ status: res.statusCode ?? 0, text }));
+      res.on("error", no);
+    });
+    req.on("timeout", () => req.destroy(Object.assign(new Error("no answer in 30 seconds"), { code: "ETIMEDOUT" })));
+    req.on("error", no);
+    req.end(body);
+  });
+}
+const NEVER_CONNECTED = new Set(["ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EAFNOSUPPORT", "EADDRNOTAVAIL", "ECONNREFUSED"]);
+export const transport = {
+  async send(url, form) {
+    try {
+      return await post(url, form, 4);
+    } catch (e) {
+      if (!NEVER_CONNECTED.has(e?.code)) throw e;
+      return post(url, form, 0);
+    }
+  },
+};
 
 const ORIGIN = "https://aicordapp.com";
 const pending = new Map(); // state → { clientId, redirectUri, verifier, at }
 const results = new Map(); // state → { ok, token?, error?, at }
+const exchanging = new Set(); // states whose code is being swapped for a token right now
 const FIVE_MIN = 5 * 60_000;
 
 function sweep() {
@@ -44,6 +76,16 @@ export async function callback(url) {
   if (!key) return page("That sign-in link has expired or wasn't started here. Start again from the desktop.", false);
   const p = pending.get(key);
   pending.delete(key); // consumed, whatever happens next
+  // until there is an outcome the desktop page is told to keep waiting (it asks every second or so)
+  exchanging.add(key);
+  try {
+    return await finish(url, key, p);
+  } finally {
+    exchanging.delete(key);
+  }
+}
+
+async function finish(url, key, p) {
   const error = url.searchParams.get("error");
   if (error) {
     results.set(key, { ok: false, error: error === "access_denied" ? "You cancelled the sign-in." : `AICord said: ${error}`, at: Date.now() });
@@ -55,13 +97,14 @@ export async function callback(url) {
     return page("AICord didn't send a code back. Start again from the desktop.", false);
   }
   try {
-    const r = await fetch(new URL("/api/oauth/token", ORIGIN), {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "PandoraDeeDesktop/3.10" },
-      body: new URLSearchParams({ grant_type: "authorization_code", client_id: p.clientId, redirect_uri: p.redirectUri, code, code_verifier: p.verifier }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.access_token) {
+    const r = await transport.send(new URL("/api/oauth/token", ORIGIN), new URLSearchParams({ grant_type: "authorization_code", client_id: p.clientId, redirect_uri: p.redirectUri, code, code_verifier: p.verifier }));
+    let j = {};
+    try {
+      j = JSON.parse(r.text);
+    } catch {
+      /* not JSON: the status says what happened */
+    }
+    if (r.status < 200 || r.status > 299 || !j.access_token) {
       results.set(key, { ok: false, error: `The token exchange failed (${j.error || r.status}). Start again.`, at: Date.now() });
       return page("The sign-in didn't complete. Start again from the desktop.", false);
     }
@@ -76,7 +119,10 @@ export async function callback(url) {
 /** The desktop page collects the outcome, once. */
 export function result(state) {
   const key = [...results.keys()].find((k) => same(k, String(state || "")));
-  if (!key) return { waiting: [...pending.keys()].some((k) => same(k, String(state || ""))) };
+  if (!key) {
+    if ([...pending.keys(), ...exchanging].some((k) => same(k, String(state || "")))) return { waiting: true };
+    return { waiting: false, ok: false, error: "This sign-in isn't known any more (the desktop may have restarted, or another tab collected it). Start again." };
+  }
   const r = results.get(key);
   results.delete(key);
   return r;

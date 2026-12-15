@@ -55,6 +55,9 @@ async function save(founding = false) {
 
 /** The server's copies of these sections, laid into this desk (a room's conversation merged). */
 async function takeIn(names: string[]) {
+  // a room's open branch never comes in without its messages: a branch id laid over another branch's messages sends
+  // those messages into the wrong chat's file on the next save (2026-12-07: a new chat's talk was saved over an old one)
+  if (names.includes("chatId")) for (const k of ["messages", "gone"]) if (!names.includes(k)) names.push(k);
   const theirs: Record<string, unknown> = {};
   for (const k of names) {
     const r = await fetch(`/api/desk/section?name=${encodeURIComponent(k)}`);
@@ -128,6 +131,20 @@ async function clearStrays() {
   }
 }
 
+/** Which revision of each section this desk holds: deskBoot laid the server's sections in, but only the overall
+ *  revision was kept, so this desk's first change to any section another device wrote last looked like it had been
+ *  made over a newer copy. A room's sections were then taken back from the server one by one (see takeIn). */
+async function primeBase() {
+  try {
+    const r = await fetch("/api/desk?since=0");
+    if (!r.ok) return;
+    const j = (await r.json()) as { sections: Record<string, { rev: number }> };
+    for (const [k, s] of Object.entries(j.sections)) if (!(k in base)) base[k] = s.rev;
+  } catch {
+    /* the first pull fills in what it sees */
+  }
+}
+
 let started = false;
 /** Joins the shared desk once SEASIDE is open (after deskBoot.ts took it up). */
 export function startDeskSync() {
@@ -136,7 +153,7 @@ export function startDeskSync() {
   const founding = localStorage.getItem(FOUND) === "1";
   // what this desk holds now is what the server holds (deskBoot laid it in), unless this device is starting the desk
   if (!founding) for (const [k, v] of Object.entries(sectionsNow())) sent.set(k, JSON.stringify(v));
-  void (founding ? save(true) : pull());
+  void (founding ? save(true) : primeBase().then(pull));
   void clearStrays();
   useDesk.subscribe(() => {
     window.clearTimeout(timer);

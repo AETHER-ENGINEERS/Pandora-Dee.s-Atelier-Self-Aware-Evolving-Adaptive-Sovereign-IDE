@@ -2,6 +2,9 @@
 window.StudioVideo = (function () {
   const MP4 = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1.42E01E", "video/mp4;codecs=avc1", "video/mp4"];
   const WEBM = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+  // with sound, the types have to name its codec too
+  const MP4S = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4"];
+  const WEBMS = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
   const supported = (list) => list.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
   const choice = () => { try { return JSON.parse(localStorage.getItem("studio.video")) || {}; } catch { return {}; } };
   // the two little choices a page puts beside its record button
@@ -23,7 +26,8 @@ window.StudioVideo = (function () {
   }
   const format = () => choice().format || "mp4";
   function recorder(stream) {
-    const type = format() === "webm" ? supported(WEBM) || supported(MP4) : supported(MP4) || supported(WEBM);
+    const sound = stream.getAudioTracks().length > 0, mp4 = sound ? MP4S : MP4, webm = sound ? WEBMS : WEBM;
+    const type = format() === "webm" ? supported(webm) || supported(mp4) : supported(mp4) || supported(webm);
     return new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 8e6 } : undefined);
   }
   const toddler = () => { try { return Boolean((window.top.seasideToddler || window.parent.seasideToddler)?.()); } catch { return false; } };

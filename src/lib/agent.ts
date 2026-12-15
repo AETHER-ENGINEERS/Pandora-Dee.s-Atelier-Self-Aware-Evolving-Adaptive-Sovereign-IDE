@@ -562,7 +562,8 @@ async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
             !moveGiven && playing && g?.kind === "xdc" && step < maxSteps && tools.some((t) => t.name === "app_send_update") && !used.some((u) => u.name === "app_send_update") && claimsMove(parts.text);
           // the same in a game she plays on her own seat (an adapter's actions): a world told, not touched
           const toldAct =
-            !toldMove && !moveGiven && playing && step < maxSteps && tools.some((t) => t.name === "game_seat_act") && !used.some((u) => u.name === "game_seat_act") && (claimsWorld(parts.text) || claimsMove(parts.text));
+            // (a move sent straight to the game counts too: Jade's vote and line went in, and this still fired, 2026-12-07)
+            !toldMove && !moveGiven && playing && step < maxSteps && tools.some((t) => t.name === "game_seat_act") && !used.some((u) => u.name === "game_seat_act" || u.name === "app_send_update") && (claimsWorld(parts.text) || claimsMove(parts.text));
           if (!missed && (toldMove || toldAct)) {
             moveGiven = true;
             used.push({ name: "reply", ok: false, note: toldAct ? "told what she did, did none of it" : "told a move, sent none", out: toldAct ? ACT_NOTE : MOVE_NOTE, desk: true });
@@ -576,8 +577,15 @@ async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
           // quick-decisions model judges, once a turn, and she hears what really ran (decide.ts)
           if (!missed && seated && !truthGiven && step < maxSteps && parts.text.trim().length > 80) {
             truthGiven = true;
-            const ran = used.filter((u) => !u.desk).map((u) => `${u.note}${u.args ? ` ${String(u.args).replace(/\s+/g, " ").slice(0, 120)}` : ""}`).slice(-12);
-            const more = await import("./decide.ts").then((d) => d.toldMoreThanRan(me.id, parts.text, ran)).catch(() => false);
+            const said = (u: { note: string; args?: unknown }) => `${u.note}${u.args ? ` ${String(u.args).replace(/\s+/g, " ").slice(0, 120)}` : ""}`;
+            const ran = used.filter((u) => !u.desk).map(said).slice(-12);
+            // what she really did in her last few replies, so recapping it isn't taken for a claim
+            const before = desk()
+              .messages.filter((m) => m.kind === "character" && m.who === me.id)
+              .slice(-4)
+              .flatMap((m) => (m.tools ?? []).filter((u) => !u.desk && u.ok !== false).map(said))
+              .slice(-12);
+            const more = await import("./decide.ts").then((d) => d.toldMoreThanRan(me.id, parts.text, ran, before)).catch(() => false);
             if (more) {
               const note = toldNote(ran);
               used.push({ name: "reply", ok: false, note: "told more than she did", out: note, desk: true });

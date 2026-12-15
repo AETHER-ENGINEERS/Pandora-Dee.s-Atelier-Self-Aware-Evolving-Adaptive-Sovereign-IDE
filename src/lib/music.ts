@@ -10,6 +10,7 @@ import { pack, unpack, type Saved } from "./musicPlace.ts";
 import { previousRun, runKey } from "./musicRuns.ts";
 import { placeInQueue, type QueueWhere } from "./queueOps.ts";
 import { albumHome } from "./albumGroups.ts";
+import { EQ_BANDS, EQ_FLAT, EQ_Q, cleanGains } from "./equalizer.ts";
 import { LEAD, QUIET, TAIL, peakOf, quietEnding, upcoming } from "./gapless.ts";
 
 export type { MusicPlaylist, MusicPrefs, Station } from "./musicPrefs.ts";
@@ -48,6 +49,7 @@ let audio: HTMLAudioElement | null = null;
 let ctx: AudioContext | null = null;
 let gain: GainNode | null = null;
 let analyser: AnalyserNode | null = null;
+let bands: BiquadFilterNode[] = [];
 let ducked = false;
 
 /** A player for one song. There are two: the one playing and, with gapless on, the next song waiting beside it;
@@ -245,8 +247,21 @@ function chain() {
   analyser = ctx.createAnalyser();
   analyser.fftSize = 2048;
   analyser.smoothingTimeConstant = 0.8;
-  gain.connect(analyser);
+  // volume → fifteen equalizer bands → analyser, so the visualizers show what is heard
+  let tail: AudioNode = gain;
+  bands = EQ_BANDS.map((hz) => {
+    const f = ctx!.createBiquadFilter();
+    f.type = "peaking";
+    f.frequency.value = hz;
+    f.Q.value = EQ_Q;
+    f.gain.value = 0;
+    tail.connect(f);
+    tail = f;
+    return f;
+  });
+  tail.connect(analyser);
   analyser.connect(ctx.destination);
+  applyEq();
   wire(element());
   wire(spare);
   applyVolume();
@@ -328,6 +343,13 @@ export function tune(st: Station) {
   window.setTimeout(() => playList([{ kind: "radio", ...st }], 0), 450);
 }
 
+/** The equalizer's gains onto the bands (flat while it is off). */
+function applyEq() {
+  if (!ctx || !bands.length) return;
+  const g = prefs().eqOn ? cleanGains(prefs().eq) : EQ_FLAT;
+  bands.forEach((f, i) => f.gain.setTargetAtTime(g[i], ctx!.currentTime, 0.03));
+}
+
 function applyVolume() {
   const v = prefs().volume * (ducked && prefs().duck ? 0.3 : 1);
   if (gain && ctx) gain.gain.setTargetAtTime(v, ctx.currentTime, 0.25);
@@ -344,6 +366,7 @@ speech.subscribe(() => {
 });
 useDesk.subscribe((s, p) => {
   if (s.music?.volume !== p.music?.volume || s.music?.duck !== p.music?.duck) applyVolume();
+  if (s.music?.eq !== p.music?.eq || s.music?.eqOn !== p.music?.eqOn) applyEq();
 });
 
 // ---------- library ----------

@@ -19,6 +19,7 @@ import { aiAddr, appSaid, describeRows, library, lanternLine, recentLive, sendLi
 import { moveDigest, pageRows } from "./xdcRows.ts";
 import { findSkill, searchSkills, skillsOf } from "./skills.ts";
 import { allTasks, baseOf, cleanVaultPath, isNote, loadNotes, noteName, noteTags, resolveNote, searchNotes, tasksIn, toggleTaskText, useNotes, vaultIndex, writeNote } from "./notes.ts";
+import { backlogTool } from "./backlog.ts";
 import { openNote } from "../ui/noteNav.ts";
 import { envFor, residentNames, setResidentKey } from "./residentKeys.ts";
 import { setBudget, usageSummary } from "./meter.ts";
@@ -1234,6 +1235,13 @@ const NOTES_TOOLS: Tool[] = [
       const part = text.slice(from, from + 16000);
       return `${p}${from ? ` (from character ${from})` : ""}:\n${part}${from + 16000 < text.length ? `\n… ${text.length - from - 16000} more characters: read again with offset ${from + 16000}` : ""}`;
     },
+  },
+  {
+    name: "backlog",
+    description:
+      "While you were away (out of session, or offline), missed Vector/Discord messages are held as read-only backlog, not delivered as chat. 'digest' gives one summary per chat (DMs and mentions first). 'load' reads one chat (up to 50 at a time), 'note' writes it to a vault note (best for dense posts), 'skip' drops it. Nothing in the backlog is answered unless you choose to reply.",
+    parameters: obj({ action: { type: "string", description: "digest, load, note or skip" }, chat: { type: "string", description: "The chat key from the digest, like vector:…" }, rest: { type: "string", description: "load: 'true' to go on with a big chat after its size was told" } }),
+    run: async (_id, a) => backlogTool({ action: str(a.action), chat: str(a.chat), rest: str(a.rest) === "true" }),
   },
   {
     name: "note_write",

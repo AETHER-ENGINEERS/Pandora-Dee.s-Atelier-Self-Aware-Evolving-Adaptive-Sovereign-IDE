@@ -8,9 +8,13 @@ import { bridgeRole, receive, wakeForApp, type BridgeIO, type Incoming } from ".
 import { allowed } from "./privacy.ts";
 import { fileInInbox, joinedApps } from "./messengers.ts";
 import { holdsHeart } from "./heart.ts";
+import { holdBacklog, splitBatch } from "./backlog.ts";
+import { timeOf } from "./backlogCore.ts";
 
 const timers = new Map<BridgeId, number>();
 const polling = new Set<BridgeId>();
+// when each bridge last polled successfully (absent: first poll since it started, i.e. coming back)
+const lastPoll = new Map<BridgeId, number>();
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 
 type Attachment = { name?: string; filename?: string; content_type?: string; extension?: string };
@@ -129,12 +133,21 @@ async function pollOnce(id: BridgeId) {
   try {
     const raw = await c.call("get_new_messages");
     const list = /^\s*\[/.test(raw) ? parseJson<(DiscordMsg & VectorMsg)[]>(raw, []) : [];
+    const now = Date.now();
+    const batch: { m: Incoming; at?: number }[] = [];
     for (const row of list) {
       const m = toIncoming(id, row);
       if (!m || (!m.text.trim() && !m.imageIndexes?.length)) continue;
       if (!m.text.trim()) m.text = "(sent a picture)";
-      await receive(m, io(id));
+      const r = row as Record<string, unknown>;
+      batch.push({ m, at: timeOf(r.timestamp ?? r.created_at ?? r.at ?? r.date) });
     }
+    // missed messages after being away are held as read-only backlog: never live turns, never answered
+    const last = lastPoll.get(id);
+    const { live, backlog } = splitBatch(batch, { firstPoll: last === undefined, sinceLastPollMs: last === undefined ? 0 : now - last, now });
+    lastPoll.set(id, now);
+    if (backlog.length) await holdBacklog(id, backlog.map(({ m, at }) => ({ ...m, source: id, at })));
+    for (const { m } of live) await receive(m, io(id));
     if (id === "vector") await vectorEvents();
   } catch (e) {
     desk().log(`${id === "discord" ? "Discord" : "Vector"} bridge: ${e instanceof Error ? e.message : e}`);
@@ -163,6 +176,7 @@ export function stopBridge(id: BridgeId) {
   const t = timers.get(id);
   if (t) window.clearInterval(t);
   timers.delete(id);
+  lastPoll.delete(id);
   disconnect(`bridge:${id}`);
 }
 
