@@ -28,6 +28,7 @@ import { createEngine } from "./engine.mjs";
 import { createUngoogled, DOWNLOADS } from "./ungoogled.mjs";
 import { createVecMem } from "./vecmem.mjs";
 import { createMcpStdio } from "./mcpstdio.mjs";
+import { createNgit } from "./ngit.mjs";
 import { createResidentKeys } from "./residentKeys.mjs";
 import { createHeart } from "./heart.mjs";
 import { createDeskState } from "./deskState.mjs";
@@ -135,6 +136,8 @@ export function deskServer() {
   });
   const modules = createModules({ dataDir: () => dataDir, importXdc: (bytes, name) => library().importAny(bytes, name) });
   const stdio = createMcpStdio();
+  // ngit-reader: Nostr-hosted git repos read through an MCP server (see ngit.mjs, routes/ngit.mjs)
+  const ngit = createNgit({ stdio, config: readConfig().ngitReader });
   // Media Theatre: videos kept in the vault (see theater.mjs)
   const theater = createTheater({ vaultDir: () => path.join(dataDir, "vault") });
   // videos recorded in the animation studio, kept on a Theatre shelf (studioVideo.mjs)
@@ -308,6 +311,7 @@ export function deskServer() {
     homeLink,
     residentKeys,
     stdio,
+    ngit,
     vecmem,
     creative,
     vaultFile,

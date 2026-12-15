@@ -9,6 +9,7 @@
 //   terminal.mjs    /api/terminal, /api/ssh: the real terminal, SSH commands
 //   characters.mjs  /api/bodies, /api/home-link, /api/resident-keys, /api/vecmem, /api/avatar: each character's own things
 //   mcp.mjs         /api/mcp-stdio: MCP servers that are programs
+//   ngit.mjs        /api/ngit: ngit-reader, Nostr-hosted git repos
 //   signin.mjs      /api/oauth/aicord: AICord sign-in
 //   relay.mjs       /api/relay, /api/relay/programs: the general relay
 //   create.mjs      /api/create: creative apps
@@ -38,6 +39,7 @@ import * as modules from "./modules.mjs";
 import * as terminal from "./terminal.mjs";
 import * as characters from "./characters.mjs";
 import * as mcp from "./mcp.mjs";
+import * as ngit from "./ngit.mjs";
 import * as signin from "./signin.mjs";
 import * as relay from "./relay.mjs";
 import * as create from "./create.mjs";
@@ -57,7 +59,7 @@ import * as games from "./games.mjs";
 import * as inbound from "./inbound.mjs";
 
 /** The /api route files, in the order they're asked. */
-export const API_ROUTES = [system, studio, voices, modules, terminal, characters, mcp, signin, relay, create, vault, vector, engine, desk, devices, theater, library, files, mac, music, luanti, heart, games, inbound];
+export const API_ROUTES = [system, studio, voices, modules, terminal, characters, mcp, ngit, signin, relay, create, vault, vector, engine, desk, devices, theater, library, files, mac, music, luanti, heart, games, inbound];
 
 export { outside as macOutside } from "./mac.mjs";
 export { run } from "./run.mjs";

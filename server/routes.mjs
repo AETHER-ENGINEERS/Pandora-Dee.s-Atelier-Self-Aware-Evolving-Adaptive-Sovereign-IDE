@@ -43,6 +43,7 @@ export const ROUTE_TABLE = [
   { path: "/api/home-link", methods: ["POST"], module: "server/homeLink.mjs", routes: "server/routes/characters.mjs", kind: "proxy", about: "A character whose home is a host: pair, unlink, and her turn answered at home." },
   { path: "/api/resident-keys", methods: ["GET", "POST"], module: "server/residentKeys.mjs", routes: "server/routes/characters.mjs", kind: "local", about: "Each character's own keys (names only to the page; values stay sealed)." },
   { path: "/api/mcp-stdio", methods: ["POST"], module: "server/mcpstdio.mjs", routes: "server/routes/mcp.mjs", kind: "local", about: "MCP servers that are programs: start, stop, status, allow, rpc." },
+  { path: "/api/ngit", methods: ["GET", "POST"], module: "server/ngit.mjs", routes: "server/routes/ngit.mjs", kind: "local", about: "ngit-reader, Nostr-hosted git repos (NIP-34) through an MCP server: tools, config, call. Opt-in: ngitReader in pdd.config.json." },
   { path: "/api/vecmem", methods: ["POST"], module: "server/vecmem.mjs", routes: "server/routes/characters.mjs", kind: "local", about: "Characters' vector memory." },
   { path: "/api/memory", methods: ["GET", "POST"], module: "server/memory.mjs", routes: "server/routes/system.mjs", kind: "local", about: "Memory options for this computer." },
   { path: "/api/oauth/aicord", methods: ["GET", "POST"], module: "server/oauth.mjs", routes: "server/routes/signin.mjs", kind: "proxy", about: "AICord sign-in (OAuth with PKCE)." },
