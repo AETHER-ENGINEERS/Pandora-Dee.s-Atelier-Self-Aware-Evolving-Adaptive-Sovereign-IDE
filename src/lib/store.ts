@@ -8,7 +8,7 @@ import { BUILT_IN, DEFAULT_ROOM, foldBabalon, type Character, type Look } from "
 import { FLOOD_DEFAULT, judge, type FloodState, type Role } from "./flood.ts";
 import { MODEL_DEFAULT, type ModelPrefs } from "./model.ts";
 import { PRIVACY_DEFAULT, type Privacy } from "./privacy.ts";
-import { MAX_IN_ROOM, type Message, type Source } from "./room.ts";
+import { type Message, type Source } from "./room.ts";
 import { VOICE_DEFAULT, type VoicePrefs } from "./voice.ts";
 import { VOICE_ENGINES_DEFAULT, type VoiceEnginePrefs } from "./voiceEngines.ts";
 import type { Sealed } from "./secure.ts";
@@ -904,7 +904,6 @@ export const useDesk = create<Store>()(
           set({ focus: id });
           return "";
         }
-        if (s.roomCharacters().length >= MAX_IN_ROOM) return `The room holds ${MAX_IN_ROOM} characters at a time, so it stays quick. Ask someone to step out first.`;
         if (!s.files[id]) set({ files: { ...s.files, [id]: { ...c.files } } });
         set({ members: [...s.members, id], focus: id });
         s.notice(`${c.short} joined the room.`);

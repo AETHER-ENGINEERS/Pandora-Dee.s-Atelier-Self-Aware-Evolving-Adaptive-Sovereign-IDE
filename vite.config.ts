@@ -24,6 +24,9 @@ const allowedHosts = [".ts.net", ...(lan ? [".local", ".lan", ".home", ".interna
 
 export default defineConfig({
   plugins: [react(), deskServer()],
+  // Only the desktop's own page is scanned for dependencies. Games and apps under public/ are served as they are
+  // and bring their own import maps (catlab imports 'config'), which the scanner would report as missing.
+  optimizeDeps: { entries: ["index.html"] },
   // Bound to 127.0.0.1 unless shared: browsers reach it as "localhost" too, and the two names are two origins.
   server: { port: 15693, strictPort: true, host: lan ? "0.0.0.0" : "127.0.0.1", allowedHosts },
   preview: { port: 15693, strictPort: true, host: lan ? "0.0.0.0" : "127.0.0.1", allowedHosts },

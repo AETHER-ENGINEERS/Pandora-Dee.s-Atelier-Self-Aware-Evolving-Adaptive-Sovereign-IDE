@@ -62,6 +62,8 @@ import { checkUpdates, download } from "./upstreams.mjs";
 import * as aicordAuth from "./oauth.mjs";
 import { findCurl, findPython, forgetPrograms } from "./programs.mjs";
 import { createHomeLink } from "./homeLink.mjs";
+import { createWatch } from "./watch.mjs";
+import { routeIndex } from "./routes.mjs";
 
 const MIME = {
   html: "text/html; charset=utf-8",
@@ -139,6 +141,8 @@ export function deskServer() {
   const vector = () => (vec ??= createVector(() => dataDir));
   let vh;
   const vectorHost = () => (vh ??= createVectorHost(() => dataDir));
+  // keeping watch over Pandora's Atelier: its beats come in on /watch/beat (this computer only), the desktop reads /api/watch/status
+  const watch = createWatch(() => dataDir);
   // PDD_CONFIG: another settings file (a test copy keeps its own, so it never changes the real desktop's)
   const configFile = () => process.env.PDD_CONFIG || path.join(root, "pdd.config.json");
   // pdd.config.json: this computer's own settings for the desktop (data folder, network sharing, …), kept whole
@@ -424,6 +428,9 @@ export function deskServer() {
     // a page in toddler mode: some things are refused outright, more below where they're about particular things
     const kid = Boolean(req.headers[KID_HEADER]);
     if (kid && kidClosed(parts)) return send(res, 403, { error: kidClosed(parts) });
+    // the route table (server/routes.mjs): every /api group, its module and its kind
+    if (!parts.length && m === "GET") return send(res, 200, routeIndex());
+    if (parts[0] === "watch" && parts[1] === "status" && m === "GET") return send(res, 200, watch.status());
     // Symbol Land Animation Studio's own characters, if this desktop has any: kept in the data folder, never in the code
     if (parts[0] === "letter-studio" && parts[1] === "video" && m === "POST") {
       try {
@@ -1613,6 +1620,7 @@ export function deskServer() {
         const from = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
         return send(res, 200, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font:17px system-ui;padding:24px;background:#0b0912;color:#eee"><h2>This device reaches PDA SEASIDE.</h2><p>If the desktop itself doesn't open here, it's the browser: update it, or try another.</p><p style="opacity:.7;font-size:14px">From ${from}<br>${ua}</p><p><a style="color:#b48cff" href="/">Open the desktop</a></p></body>`, "text/html; charset=utf-8");
       }
+      if (url.pathname === "/watch/beat") return void (await watch.beat(req, res, readBody, send));
       // the hidden Vector host's bridge (this computer only, with its run's token; see vectorHost.mjs)
       if (url.pathname === "/vh-bridge/next" || url.pathname === "/vh-bridge/reply") return void (await vectorHost().bridge(req, res, url, readBody));
       // linked SEASIDE servers asking this one (with their token; joining with an invite code made here)

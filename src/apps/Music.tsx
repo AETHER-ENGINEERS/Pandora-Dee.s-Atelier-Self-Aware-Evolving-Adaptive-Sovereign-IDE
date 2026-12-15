@@ -185,6 +185,9 @@ export function MusicApp() {
       { heading: "While characters talk" },
       { label: "Lower the music while one speaks", checked: prefs.duck, run: () => setPrefs({ duck: !prefs.duck }) },
       { label: "Let the one in focus comment on new songs (uses the AI)", checked: prefs.comment, run: () => setPrefs({ comment: !prefs.comment }) },
+      { sep: true },
+      { heading: "After a reload or an update" },
+      { label: "Keep playing if it was playing", checked: prefs.resume !== false, run: () => setPrefs({ resume: prefs.resume === false }) },
     ]);
 
   const side = (
