@@ -753,9 +753,10 @@ async function rounds(lastSpeaker: string, alone = false): Promise<boolean> {
       last = c.id;
       const st = desk();
       const prior = st.messages.slice(0, -1);
-      const v = loopCheck(prior, r.text, streakOf(st.messages), st.loopBreak);
+      const inRoom = st.roomCharacters().length;
+      const v = loopCheck(prior, r.text, streakOf(st.messages), st.loopBreak, inRoom);
       if (v !== "ok") {
-        st.notice(loopNotice(v));
+        st.notice(loopNotice(v, inRoom));
         return spoke;
       }
     }

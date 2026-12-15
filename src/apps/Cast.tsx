@@ -13,7 +13,6 @@ import { characterMenu } from "../ui/menus.ts";
 import { blankCharacter, type Character, type Look } from "../lib/characters.ts";
 import { download, makeBackup, toClassic } from "../lib/backup.ts";
 import { shrinkPicture } from "../lib/secure.ts";
-import { MAX_IN_ROOM } from "../lib/room.ts";
 import { MAX_SECONDS, removeSample, sampleUrl, toSampleWav, uploadSample } from "../lib/voiceSample.ts";
 import { embedder, memoryStatus, rebuildMemory, syncMemory } from "../lib/vecmem.ts";
 import { CharAvatar, Confirm, Seg } from "../ui/common.tsx";
@@ -53,7 +52,7 @@ export function CastApp() {
         <>
           <div className="toolbar">
             <span className="small muted grow">
-              {s.members.length}/{MAX_IN_ROOM} in the room
+              {s.members.length} in the room
             </span>
             <button className="icon-btn" data-tip="Create a character" aria-label="Create a character" onClick={() => setView("new")}>
               <Plus size={16} />
