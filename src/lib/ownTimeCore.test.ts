@@ -41,3 +41,12 @@ test("her prompt: her standing, her curiosity, the shape to answer in", () => {
   assert.match(p, /IN THE ROOM:\n[\s\S]*INSIDE:/);
   assert.match(p, /say it was earlier and who it was with/);
 });
+
+test("the shared log names only the barest kinds of thing she did, once each (Dee and Jade, 2026-12-07)", async () => {
+  const { ownTimeKinds, OWN_DEFAULT } = await import("./ownTimeCore.ts");
+  assert.equal(ownTimeKinds(["music"]), "music");
+  assert.equal(ownTimeKinds(["note_read", "notes_search", "make_picture", "note_write"]), "notes, a picture");
+  assert.equal(ownTimeKinds(["apps", "game_seat_act", "journal_write"]), "a game or app, the journal");
+  assert.equal(ownTimeKinds(["something_new"]), "something else");
+  assert.equal(OWN_DEFAULT.logLine, true, "on unless she turns it off");
+});

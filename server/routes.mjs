@@ -64,6 +64,8 @@ export const ROUTE_TABLE = [
   { path: "/api/lan", methods: ["POST"], module: "server/lan.mjs", routes: "server/routes/devices.mjs", kind: "local", about: "Computers on the LAN: scan, label." },
   { path: "/api/desk", methods: ["GET", "POST"], module: "server/deskState.mjs", routes: "server/routes/desk.mjs", kind: "local", about: "The shared desk: SEASIDE's state, by section." },
   { path: "/api/state/:scope", methods: ["GET", "POST"], module: "server/xdc.mjs", routes: "server/routes/games.mjs", kind: "local", about: "A webxdc app's updates (its shared state), by scope (?since=)." },
+  { path: "/api/state", methods: ["GET"], module: "server/xdc.mjs", routes: "server/routes/games.mjs", kind: "local", about: "Every saved game (its scope), with its app when known." },
+  { path: "/api/state-app", methods: ["POST"], module: "server/xdc.mjs", routes: "server/routes/games.mjs", kind: "local", about: "Note which app a saved game belongs to: body { scope, app }." },
   { path: "/api/heart", methods: ["GET", "POST", "PUT"], module: "server/heart.mjs", routes: "server/routes/heart.mjs", kind: "local", about: "The heart: which page does the background work." },
   { path: "/api/heartbeat", methods: ["POST"], module: "server/heart.mjs", routes: "server/routes/heart.mjs", kind: "local", about: "Claim a character's heartbeat." },
   { path: "/api/storage", methods: ["POST"], module: "server/routes/system.mjs", routes: "server/routes/system.mjs", kind: "local", about: "Where the data folder is." },

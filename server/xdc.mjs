@@ -202,6 +202,45 @@ export function createLibrary(dataDir) {
     fs.rmSync(scopeFile(scope), { force: true });
   }
 
+  // ---- which app each saved game belongs to ----
+  // A game's log is named by its scope alone, and a scope needn't name its app ("chess-1" is XDC-Chess's), so a
+  // character asking an app for its updates only ever saw the default scope (Dee, 2026-12-07: the chess games looked
+  // empty). The page notes the app when a game is opened; listScopes shows every saved game with its app if known.
+  const appsFile = path.join(stateDir, "_apps.json");
+  function scopeApps() {
+    try {
+      const m = JSON.parse(fs.readFileSync(appsFile, "utf8"));
+      return m && typeof m === "object" ? m : {};
+    } catch {
+      return {};
+    }
+  }
+  function noteScopeApp(scope, app) {
+    const s = String(scope || "").slice(0, 200);
+    const a = String(app || "").slice(0, 120);
+    if (!s || !a) return false;
+    const m = scopeApps();
+    if (m[s] === a) return true;
+    m[s] = a;
+    fs.writeFileSync(appsFile, JSON.stringify(m, null, 1));
+    return true;
+  }
+  /** Every saved game: its scope, how many updates, when it last changed, and its app when known. Newest first. */
+  function listScopes() {
+    const apps = scopeApps();
+    const byFile = new Map(Object.keys(apps).map((s) => [path.basename(scopeFile(s)), s]));
+    return fs
+      .readdirSync(stateDir)
+      .filter((f) => f.endsWith(".jsonl"))
+      .map((f) => {
+        const full = path.join(stateDir, f);
+        const scope = byFile.get(f) ?? f.slice(0, -".jsonl".length);
+        const updates = fs.readFileSync(full, "utf8").split("\n").filter(Boolean).length;
+        return { scope, updates, at: fs.statSync(full).mtimeMs, app: apps[scope] ?? null };
+      })
+      .sort((a, b) => b.at - a.at);
+  }
+
   return {
     root,
     list: () => pkgs,
@@ -218,6 +257,8 @@ export function createLibrary(dataDir) {
     appendUpdate,
     appendExact,
     clearUpdates,
+    listScopes,
+    noteScopeApp,
     save,
   };
 }

@@ -127,7 +127,22 @@ export const library = {
   updates: (scope: string, since = 0) => api<Row[]>(`state/${encodeURIComponent(scope)}?since=${since}`),
   // (the bridge forgets how far this app had got, so a new game's first updates aren't taken for old ones)
   clearUpdates: (scope: string) => api(`state/${encodeURIComponent(scope)}`, { method: "DELETE" }).then((r) => (seen.delete(scope), r)),
+  /** Every saved game (scope), newest first, with its app when known. */
+  games: () => api<SavedGame[]>("state"),
+  /** Note which app a game belongs to, so a character asking that app can find it. */
+  noteGame: (scope: string, app: string) => api("state-app", { method: "POST", body: JSON.stringify({ scope, app }) }),
 };
+
+export type SavedGame = { scope: string; updates: number; at: number; app: string | null };
+
+// Whenever a game opens on this desk, its app is noted beside its scope (a linked game's scope is its link's own).
+if (typeof window !== "undefined")
+  void import("./store.ts").then(({ useDesk }) =>
+    useDesk.subscribe((s, p) => {
+      const g = s.game;
+      if (g && g !== p.game && g.kind === "xdc" && g.scope && g.slug && !/^link-/.test(g.scope)) void library.noteGame(g.scope, g.slug).catch(() => {});
+    }),
+  );
 
 /** Compare version labels so 0.10 sorts after 0.9. */
 export function compareVersions(a: string, b: string) {

@@ -66,12 +66,40 @@ const api = (route: string, body?: unknown) =>
     return j;
   });
 
+/** The notes as the file list sees them: which, how big, when written. */
+const noteSig = (files: VaultEntry[]) =>
+  files
+    .filter((f) => !f.dir && isNote(f.path))
+    .map((f) => `${f.path}|${f.size}|${f.mtime}`)
+    .sort()
+    .join("\n");
+const FRESH_MS = 3000;
+let checkedAt = 0;
+
+/** The notes, loaded once and then kept fresh: a note written any other way (another device, a Mini App, the vault
+ *  route) used to stay invisible to the characters until the page reloaded (Dee and Jade, 2026-12-07, three times
+ *  over one draft). Once loaded, a call looks at the vault's file list (at most every few seconds) and reads the notes
+ *  again only when one was added, changed or removed. */
 export async function loadNotes(force = false) {
   const s = ns();
-  if (s.loading || (s.loaded && !force)) return;
+  if (s.loading) return;
+  if (s.loaded && !force) {
+    if (Date.now() - checkedAt < FRESH_MS) return;
+    checkedAt = Date.now();
+    try {
+      const files = (await api("tree")) as VaultEntry[];
+      if (noteSig(files) === noteSig(ns().files)) return;
+      const texts = (await api("notes")) as Record<string, string>;
+      bump({ files, texts });
+    } catch {
+      /* the list stays as it was; the next call looks again */
+    }
+    return;
+  }
   useNotes.setState({ loading: true, error: "" });
   try {
     const [files, texts] = await Promise.all([api("tree") as Promise<VaultEntry[]>, api("notes") as Promise<Record<string, string>>]);
+    checkedAt = Date.now();
     bump({ files, texts, loaded: true, loading: false });
   } catch (e) {
     useNotes.setState({ loading: false, error: e instanceof Error ? e.message : String(e) });

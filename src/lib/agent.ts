@@ -38,7 +38,7 @@ import { roomName } from "./rooms.ts";
 import { compact, shouldCompact } from "./context.ts";
 import { fitTurns, isCtxError, learnLimit, learnedLimit, sizeOf } from "./ctxfit.ts";
 import { missedNote, missedTool } from "./missedTool.ts";
-import { ACT_NOTE, CLAIM_NOTE, MOVE_NOTE, SAY_NOTE, claimsMove, claimsTool, claimsWorld, saidNothing, stripRecords, toldNote } from "./deskRecord.ts";
+import { ACT_NOTE, CLAIM_NOTE, MOVE_NOTE, SAY_NOTE, claimsMove, claimsTool, claimsWorld, saidNothing, stripRecords, toldDoing, toldNote } from "./deskRecord.ts";
 import { bookFor, bookHeader, parseScene, redactKeys, sceneText } from "./storybook.ts";
 import { allKeyValues, envFor } from "./residentKeys.ts";
 import { isLimitError, recordLimit, recordUsage } from "./meter.ts";
@@ -102,7 +102,7 @@ const shownOut = (text: string) => {
 };
 
 const UNSAID_NOTE = "[Desk note] Your answer stayed in your thinking, so nobody saw it. Say it here if you meant to.";
-const SILENT_NOTE = "[Desk note] Your tools ran, but you haven't said anything, so the room only sees the tool rows. Say a short line about what you did (no need to run them again).";
+const SILENT_NOTE ="[Desk note] Your tools ran, but you haven't said anything, so the room only sees the tool rows. Say a short line about what you did (no need to run them again).";
 const SEEN = "[Your browser tab, as it looks now]";
 const SEEN_BEFORE = "[An earlier picture of your browser tab]";
 const REST_MS = 3 * 60_000;
@@ -574,8 +574,12 @@ async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
             continue;
           }
           // on her seat, her words weighed against what ran (one click, then a whole chapter "completed"): her own
-          // quick-decisions model judges, once a turn, and she hears what really ran (decide.ts)
-          if (!missed && seated && !truthGiven && step < maxSteps && parts.text.trim().length > 80) {
+          // quick-decisions model judges, once a turn, and she hears what really ran (decide.ts). Outside a game too,
+          // when nothing ran this turn and her words tell of doing something (Dee, 2026-12-07: "Reading the close now…
+          // I have the close", with no read run, went unflagged because this only watched game seats).
+          // (only her own fresh claims count: see toldDoing in deskRecord.ts)
+          const saidDone = !seated && tools.length > 0 && !used.some((u) => !u.desk) && toldDoing(parts.text);
+          if (!missed && (seated || saidDone) &&!truthGiven && step < maxSteps && parts.text.trim().length > 80) {
             truthGiven = true;
             const said = (u: { note: string; args?: unknown }) => `${u.note}${u.args ? ` ${String(u.args).replace(/\s+/g, " ").slice(0, 120)}` : ""}`;
             const ran = used.filter((u) => !u.desk).map(said).slice(-12);

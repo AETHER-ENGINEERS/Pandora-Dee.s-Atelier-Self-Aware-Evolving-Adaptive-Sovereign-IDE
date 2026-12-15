@@ -24,7 +24,7 @@
 //   music.mjs       /api/music: Music
 //   luanti.mjs      /api/luanti: Luanti
 //   heart.mjs       /api/heart, /api/heartbeat: the heart and characters' heartbeats
-//   games.mjs       /api/xdc, /api/state, /api/game-links, /api/rt: Games & Apps
+//   games.mjs       /api/xdc, /api/state, /api/state-app, /api/game-links, /api/rt: Games & Apps
 //   inbound.mjs     /api/inbound: the inbound API for other programs
 //   run.mjs         /run/<id>/…, /games/…, /game-adapters/… on the apps' own address (outside /api)
 //

@@ -58,7 +58,11 @@ async function handle(job: Job) {
     if (!message) return reply(job.id, 400, err("missing_message", "Send a message."));
     if (message.length > 20000) return reply(job.id, 413, err("too_long", "Messages are limited to 20,000 characters."));
     if (message.startsWith("/") && !message.startsWith("/skill:")) return reply(job.id, 400, err("slash", "Only /skill:name commands are accepted here."));
-    if (isRunning()) return reply(job.id, 409, err("busy", "The characters are in the middle of something. Try again shortly."));
+    // the characters mid-turn: wait for them (a caller's message used to be refused, and couldn't queue behind a game's
+    // turn, 2026-12-07); still busy after a few minutes, it's refused, well inside the server's own wait
+    const until = Date.now() + 240_000;
+    while (isRunning() && Date.now() < until) await new Promise((x) => setTimeout(x, 1000));
+    if (isRunning()) return reply(job.id, 409, err("busy", "The characters have been busy for a few minutes. Try again shortly."));
     if (!connection()) return reply(job.id, 503, err("no_model", "No AI connection is set up."));
     // `as`: a character voiced from outside (by id or name) says it, instead of an anonymous caller
     let as = "";
