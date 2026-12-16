@@ -27,6 +27,8 @@
 //   heart.mjs       /api/heart, /api/heartbeat: the heart and characters' heartbeats
 //   games.mjs       /api/xdc, /api/state, /api/state-app, /api/game-links, /api/rt: Games & Apps
 //   inbound.mjs     /api/inbound: the inbound API for other programs
+//   mediaShare.mjs  /api/media-share: the shared media folder (an SMB share on the Mac, or a folder served from this PC)
+//   canvas.mjs      /api/canvas: Draw Things' canvas question, held until the person at the desktop answers
 //   run.mjs         /run/<id>/…, /games/…, /game-adapters/… on the apps' own address (outside /api)
 //
 // Every route is handed c, the server's shared context (made in plugin.mjs): its parts (music, theater, files, …),
@@ -57,9 +59,12 @@ import * as luanti from "./luanti.mjs";
 import * as heart from "./heart.mjs";
 import * as games from "./games.mjs";
 import * as inbound from "./inbound.mjs";
+import * as canvas from "./canvas.mjs";
+import * as mediaShare from "./mediaShare.mjs";
 
 /** The /api route files, in the order they're asked. */
-export const API_ROUTES = [system, studio, voices, modules, terminal, characters, mcp, ngit, signin, relay, create, vault, vector, engine, desk, devices, theater, library, files, mac, music, luanti, heart, games, inbound];
+export const API_ROUTES = [system, studio, voices, modules, terminal, characters, mcp, ngit, signin, relay, create, vault, vector, engine, desk, devices, theater, library, files, mac, music, luanti, heart, games, inbound, canvas, mediaShare];
 
 export { outside as macOutside } from "./mac.mjs";
+export { outside as mediaOutside } from "./mediaShare.mjs";
 export { run } from "./run.mjs";

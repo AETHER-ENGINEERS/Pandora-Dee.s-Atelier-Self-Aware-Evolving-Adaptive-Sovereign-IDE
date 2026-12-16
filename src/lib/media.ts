@@ -10,10 +10,14 @@ import { scopeOf } from "./model.ts";
 import { allowed, blockedBecause, type Feature } from "./privacy.ts";
 import { scan, type Item } from "./music.ts";
 import { SONG_NOTES_DEFAULT, type ImageEngine, type MadeSong, type SongEngine } from "./mediaPrefs.ts";
+import { canvasReady, knownDrawThings } from "./canvasHold.ts";
+import { plainEngineError } from "./engineErrors.ts";
+import { copyToShare } from "./mediaShare.ts";
+import { albumFor, madeFile } from "./pictureAlbums.ts";
 import yue2Workflow from "./workflows/yue2-text2music.json";
 import { engineLyrics, parseSong, styleWithArrangement } from "./songText.ts";
 
-export type PictureAsk = { prompt: string; negative?: string; width: number; height: number; seed?: number; count?: number };
+export type PictureAsk = { prompt: string; negative?: string; width: number; height: number; seed?: number; count?: number; /** who asked, for Draw Things' canvas question */ who?: string };
 export type SongAsk = { title: string; style: string; lyrics: string; seconds: number; seed?: number; instrumental?: boolean };
 export type Progress = (text: string) => void;
 
@@ -48,7 +52,13 @@ function call(e: Engine, path: string, init: { method?: string; body?: unknown; 
   const why = engineAllowed(e.url);
   if (why) throw new Error(why);
   const headers = headersFor(e, init.body !== undefined);
-  return outbound(`${trim(e.url)}${path}`, { method: init.method ?? (init.body !== undefined ? "POST" : "GET"), headers, body: init.body !== undefined ? JSON.stringify(init.body) : undefined, timeout: init.timeout ?? 120, signal: init.signal }, e.via ?? desk().net.via);
+  const kind = "kind" in e ? String(e.kind) : "";
+  // a refused or unreachable engine is said in plain words (Draw Things' API server switches off on restart)
+  const plain = (x: unknown) => {
+    if (init.signal?.aborted) throw x;
+    throw new Error(plainEngineError(x instanceof Error ? x.message : String(x), { name: e.name, kind, url: e.url }, knownDrawThings(e)));
+  };
+  return outbound(`${trim(e.url)}${path}`, { method: init.method ?? (init.body !== undefined ? "POST" : "GET"), headers, body: init.body !== undefined ? JSON.stringify(init.body) : undefined, timeout: init.timeout ?? 120, signal: init.signal }, e.via ?? desk().net.via).catch(plain);
 }
 async function json<T>(e: Engine, path: string, init: Parameters<typeof call>[2] = {}): Promise<T> {
   const r = await call(e, path, init);
@@ -236,6 +246,7 @@ export async function makePictures(e: ImageEngine, a: PictureAsk, progress: Prog
     return Promise.all((j.data ?? []).map(async (d) => (d.b64_json ? fromB64(d.b64_json) : (await outbound(d.url!, {}, e.via ?? desk().net.via)).blob())));
   }
   if (e.kind === "a1111") {
+    await canvasReady(e, { prompt: a.prompt, who: a.who, count }, progress, signal, () => json(e, "/sdapi/v1/options", { timeout: 15 }));
     const j = await json<{ images?: string[] }>(e, "/sdapi/v1/txt2img", {
       body: { ...asModel(e.model), prompt: a.prompt, negative_prompt: a.negative || "", width: a.width, height: a.height, steps: e.steps || 20, seed, batch_size: count, n_iter: 1 },
       timeout: 600,
@@ -260,7 +271,7 @@ export async function makePictures(e: ImageEngine, a: PictureAsk, progress: Prog
   return runComfy(e, wf, "images", progress, signal);
 }
 
-export type EditAsk = { prompt: string; image: Blob; width: number; height: number; transparent?: boolean; /** img2img engines: how much may change, 0..1 */ strength?: number; /** img2img engines: guidance, when the model wants its own */ guidance?: number };
+export type EditAsk = { prompt: string; image: Blob; width: number; height: number; transparent?: boolean; /** img2img engines: how much may change, 0..1 */ strength?: number; /** img2img engines: guidance, when the model wants its own */ guidance?: number; who?: string };
 /** An OpenAI-style image size near the asked shape (the sizes gpt-image-1 takes). */
 const editSize = (w: number, h: number) => (w > h * 1.15 ? "1536x1024" : h > w * 1.15 ? "1024x1536" : "1024x1024");
 const toB64 = async (b: Blob) => {
@@ -301,6 +312,7 @@ export async function editPicture(e: ImageEngine, a: EditAsk, progress: Progress
     return { picture: d.b64_json ? fromB64(d.b64_json) : await (await outbound(d.url!, {}, e.via ?? desk().net.via)).blob() };
   }
   if (e.kind === "a1111") {
+    await canvasReady(e, { prompt: a.prompt, who: a.who }, progress, signal, () => json(e, "/sdapi/v1/options", { timeout: 15 }));
     const j = await json<{ images?: string[] }>(e, "/sdapi/v1/img2img", {
       body: { ...asModel(e.model), init_images: [await toB64(a.image)], prompt: a.prompt, denoising_strength: a.strength ?? 0.55, ...(a.guidance ? (/\.ckpt$/i.test(e.model ?? "") ? { guidance_scale: a.guidance } : { cfg_scale: a.guidance }) : {}), width: a.width, height: a.height, steps: e.steps || 20, seed: randomSeed() },
       timeout: 600,
@@ -313,19 +325,19 @@ export async function editPicture(e: ImageEngine, a: EditAsk, progress: Progress
   return { picture, note: "ComfyUI made a new picture from the words (it has no editing workflow here), so it won't be the same cat." };
 }
 
-/** Save pictures into the vault's folder for made pictures; returns their vault paths. */
-export async function savePictures(pics: Blob[], prompt: string): Promise<string[]> {
+/** Save pictures into the vault's folder for made pictures, each batch in its album (a folder named from the date
+ *  and the prompt, or the album asked for: src/lib/pictureAlbums.ts); returns their vault paths. */
+export async function savePictures(pics: Blob[], prompt: string, album?: string): Promise<string[]> {
   const folder = desk().media.pictureFolder.replace(/^\/+|\/+$/g, "") || "pictures/made";
-  const slug = prompt.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, 6).join(" ") || "picture";
   const d = new Date();
-  const two = (n: number) => String(n).padStart(2, "0");
-  const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
+  const into = `${folder}/${albumFor(prompt, d, album)}`;
   const out: string[] = [];
   for (const [i, b] of pics.entries()) {
-    const ext = /jpeg/.test(b.type) ? "jpg" : /webp/.test(b.type) ? "webp" : "png";
-    const p = `${folder}/${stamp} ${slug}${pics.length > 1 ? ` ${i + 1}` : ""}.${ext}`;
+    const p = `${into}/${madeFile(prompt, d, pics.length > 1 ? i + 1 : 0, b.type)}`;
     const r = await fetch(`/api/vault/file?path=${encodeURIComponent(p)}`, { method: "PUT", body: b });
     if (!r.ok) throw new Error(`Couldn't save ${p}.`);
+    // and into the shared media folder, when one is chosen (src/lib/mediaShare.ts)
+    void copyToShare(`Pictures/Made/${p.slice(folder.length + 1)}`, b);
     out.push(p);
   }
   return out;

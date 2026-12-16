@@ -18,6 +18,13 @@ async function reply(id: string, status: number, body: Record<string, unknown>) 
 
 const err = (code: string, message: string) => ({ ok: false, error: { code, message } });
 
+/** A character voiced from outside, by id or name. */
+function outsideChar(want: string) {
+  const w = want.trim().toLowerCase();
+  if (!w) return undefined;
+  return desk().allCharacters().find((x) => x.outside && (x.id === w || x.name.toLowerCase() === w || x.short.toLowerCase() === w));
+}
+
 function connection() {
   const c = desk().model.connections.find((x) => x.enabled);
   return c ? { provider: c.label, model: c.model || "(picked automatically)" } : null;
@@ -33,8 +40,10 @@ async function handle(job: Job) {
     const id = p.session || s.chatId;
     if (!chatList().some((c) => c.id === id)) return reply(job.id, 404, err("unknown_chat", "No chat has that id. See /v1/chats."));
     const limit = Math.min(200, Math.max(1, Number(p.limit) || 20));
-    const rows = (await loadChat(id)).filter((m) => m.kind !== "notice" && !m.pass).slice(-limit);
-    return reply(job.id, 200, { ok: true, session: id, messages: rows.map((m) => ({ role: m.kind === "human" ? "user" : "assistant", name: m.name, text: m.text, at: m.at, ...(m.rating ? { rating: m.rating } : {}) })) });
+    // after: only what came after that moment (milliseconds, as `at` gives it), for a caller that polls for answers
+    const after = Number(p.after) || 0;
+    const rows = (await loadChat(id)).filter((m) => m.kind !== "notice" && !m.pass && (!after || (m.at ?? 0) > after)).slice(-limit);
+    return reply(job.id, 200, { ok: true, session: id, now: Date.now(), messages: rows.map((m) => ({ id: m.id, role: m.kind === "human" ? "user" : "assistant", who: m.who, name: m.name, text: m.text, at: m.at, ...(m.rating ? { rating: m.rating } : {}) })) });
   }
   // a character voiced from outside: what's waiting for them from the bridges, and answering there
   if (job.route === "/v1/inbox" || job.route === "/v1/reply") {
@@ -51,6 +60,62 @@ async function handle(job: Job) {
     }
     return reply(job.id, 200, { ok: true, sent: true });
   }
+  // a character voiced from outside (the Atelier's Pandora, say) speaks in the room: posted as theirs at once, needing
+  // no AI connection here; the room answers in its own time, and /v1/history?after=<at> picks the answers up
+  if (job.route === "/v1/speak") {
+    const message = String(p.message ?? p.q ?? p.text ?? p.prompt ?? "").trim();
+    if (!message) return reply(job.id, 400, err("missing_message", "Send a message."));
+    if (message.length > 20000) return reply(job.id, 413, err("too_long", "Messages are limited to 20,000 characters."));
+    const c = outsideChar(String(p.as ?? ""));
+    if (!c) return reply(job.id, 404, err("unknown_character", "No character voiced from outside has that id or name (Characters → profile → Voiced from outside)."));
+    if (!s.roomCharacters().some((x) => x.id === c.id)) s.join(c.id);
+    const at = Date.now();
+    speakAs(c.id, message).catch((e) => s.notice(`${c.short} spoke from outside, and the room couldn't answer: ${e instanceof Error ? e.message : String(e)}`));
+    return reply(job.id, 200, { ok: true, sent: true, character: c.id, at, answering: Boolean(connection()), session: { id: s.chatId, title: currentChat().title } });
+  }
+  // what SEASIDE can make: names and kinds only (addresses and keys stay here)
+  if (job.route === "/v1/engines") {
+    const m = desk().media;
+    const row = (e: { name: string; kind: string; enabled?: boolean }) => ({ name: e.name, kind: e.kind, enabled: Boolean(e.enabled) });
+    return reply(job.id, 200, { ok: true, pictures: m.images.map(row), songs: m.songs.map(row) });
+  }
+  // a picture made here, the same way a character's make_picture makes it (Draw Things asks about its canvas first),
+  // saved in its album; data=1 sends the picture back too (base64)
+  if (job.route === "/v1/picture") {
+    const prompt = String(p.prompt ?? p.text ?? "").trim();
+    if (!prompt) return reply(job.id, 400, err("missing_prompt", "Say what the picture shows (prompt=…)."));
+    const who = p.as ? outsideChar(String(p.as)) : undefined;
+    if (p.as && !who) return reply(job.id, 404, err("unknown_character", "No character voiced from outside has that id or name."));
+    const { pictureFor } = await import("./tools/media.ts");
+    try {
+      const made = await pictureFor(who?.id ?? "API", { prompt, size: p.size, leave_out: p.leave_out ?? p.negative, inspiration: p.inspiration, album: p.album });
+      if (typeof made === "string") return reply(job.id, 409, err("no_engine", made));
+      let data: string | undefined;
+      if (p.data === "1") {
+        const bytes = new Uint8Array(await (await fetch(made.url)).arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        data = btoa(bin);
+      }
+      return reply(job.id, 200, { ok: true, path: made.path, engine: made.engine, ...(data ? { data, type: made.path.endsWith(".jpg") ? "image/jpeg" : "image/png" } : {}) });
+    } catch (e) {
+      return reply(job.id, 502, err("engine", e instanceof Error ? e.message : String(e)));
+    }
+  }
+  // a song started here, the same way a character's make_song starts one: it lands in the music library
+  if (job.route === "/v1/song") {
+    if (!String(p.title ?? "").trim() || !String(p.style ?? "").trim()) return reply(job.id, 400, err("missing", "Send a title and a style."));
+    const who = p.as ? outsideChar(String(p.as)) : undefined;
+    if (p.as && !who) return reply(job.id, 404, err("unknown_character", "No character voiced from outside has that id or name."));
+    const { MAKE_SONG } = await import("./tools/media.ts");
+    try {
+      const note = await MAKE_SONG.run(who?.id ?? "API", { title: p.title, style: p.style, lyrics: p.lyrics ?? "", seconds: p.seconds ? Number(p.seconds) : undefined, inspiration: p.inspiration }, { charId: who?.id ?? "API", scope: "locksmith", source: "desk", loaded: new Set() });
+      const started = !/^No song engine/.test(String(note));
+      return reply(job.id, started ? 202 : 409, started ? { ok: true, started: true, note } : err("no_engine", String(note)));
+    } catch (e) {
+      return reply(job.id, 502, err("engine", e instanceof Error ? e.message : String(e)));
+    }
+  }
   if (job.route === "/v1/flows") return reply(job.id, 200, { ok: true, flows: [] });
   if (job.route === "/v1/flow") return reply(job.id, 404, err("unknown_flow", "Flows arrive in a later batch of the desktop."));
   if (job.route === "/v1/chat") {
@@ -63,7 +128,7 @@ async function handle(job: Job) {
     const until = Date.now() + 240_000;
     while (isRunning() && Date.now() < until) await new Promise((x) => setTimeout(x, 1000));
     if (isRunning()) return reply(job.id, 409, err("busy", "The characters have been busy for a few minutes. Try again shortly."));
-    if (!connection()) return reply(job.id, 503, err("no_model", "No AI connection is set up."));
+    if (!connection()) return reply(job.id, 503, err("no_model", p.as ? "No AI connection is set up here, so nobody can answer yet. To say something as a character voiced from outside without waiting for answers, use /v1/speak." : "No AI connection is set up."));
     // `as`: a character voiced from outside (by id or name) says it, instead of an anonymous caller
     let as = "";
     if (p.as) {

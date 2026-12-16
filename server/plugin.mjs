@@ -55,6 +55,7 @@ import { createPeers } from "./peers.mjs";
 import { createGameLinks } from "./gameLinks.mjs";
 import { createPadsLink } from "./padsLink.mjs";
 import { createSongFetch } from "./songFetch.mjs";
+import { createMediaShare } from "./mediaShare.mjs";
 import { createEngineStream } from "./engineStream.mjs";
 import os from "node:os";
 import dns from "node:dns";
@@ -63,7 +64,7 @@ import { createHomeLink } from "./homeLink.mjs";
 import { createWatch } from "./watch.mjs";
 import { routeIndex } from "./routes.mjs";
 import { MIME, NEXT, readBody, send, serveFile } from "./respond.mjs";
-import { API_ROUTES, macOutside, run } from "./routes/index.mjs";
+import { API_ROUTES, macOutside, mediaOutside, run } from "./routes/index.mjs";
 
 export function deskServer() {
   let root = process.cwd();
@@ -75,7 +76,9 @@ export function deskServer() {
   const music = () => (mus ??= createMusic(dataDir));
   let sf;
   // songs fetched by this server straight from a song engine into the library (songFetch.mjs)
-  const songFetch = () => (sf ??= createSongFetch({ dir: () => music().ownDir() }));
+  // the shared media folder (mediaShare.mjs): made songs are copied into its Music/Made too
+  const mediaShare = createMediaShare({ dataDir: () => dataDir });
+  const songFetch = () => (sf ??= createSongFetch({ dir: () => music().ownDir(), onSaved: (file) => mediaShare.copyIn(file, "Music/Made") }));
   // songs played straight from a song engine, not copied (engineStream.mjs)
   const engineStream = createEngineStream();
   let crt;
@@ -343,6 +346,7 @@ export function deskServer() {
     music,
     engineStream,
     songFetch,
+    mediaShare,
     luanti,
     luantiWeb,
     lanWatch,
@@ -427,6 +431,8 @@ export function deskServer() {
     try {
       // the Mac's one-line setup, its report, and its Draw Things models (routes/mac.mjs)
       if ((await macOutside(ctx, req, res, url)) !== NEXT) return;
+      // SEASIDE as the share source: the shared media folder at /media/ for other devices (routes/mediaShare.mjs)
+      if ((await mediaOutside(ctx, req, res, url)) !== NEXT) return;
       // a plain page with no scripts: can this device reach the desktop at all? (for phones that can't open it)
       if (url.pathname === "/hello") {
         const ua = String(req.headers["user-agent"] || "").replace(/</g, "&lt;");

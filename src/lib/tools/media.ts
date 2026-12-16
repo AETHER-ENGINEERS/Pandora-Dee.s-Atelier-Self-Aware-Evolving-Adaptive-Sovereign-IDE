@@ -97,24 +97,34 @@ export const MAKE_PICTURE: Tool = {
       size: { type: "string", description: "square, portrait, landscape or wide (default square)" },
       leave_out: { type: "string", description: "Things to keep out of it (optional)" },
       inspiration: { type: "string", description: "A sentence or two, in your own voice, on what inspired this picture. It goes in the Workshop log for everyone to read." },
+      album: { type: "string", description: "An album to keep it in, up to three levels like Harbor manga/Chapter 01 (optional)" },
     },
     ["prompt"],
   ),
   run: async (charId, a) => {
-    const engine = desk().media.images.find((e) => e.enabled);
-    if (!engine) return "No picture engine is set up (Create → Imagine → engines).";
-    const media = await import("../media.ts");
-    const { workshopLine, workshopNote } = await import("../workshop.ts");
-    const name = desk().character(charId)?.name ?? charId;
-    const brief = str(a.prompt).slice(0, 140);
-    void workshopNote(workshopLine(name, `is making a picture on ${engine.name}: ${brief}`, str(a.inspiration)));
-    const [w, h] = SIZES[str(a.size).toLowerCase()] ?? SIZES.square;
-    const pics = await media.makePictures(engine, { prompt: str(a.prompt), negative: str(a.leave_out), width: w, height: h, count: 1 }, () => undefined);
-    const [path] = await media.savePictures(pics, str(a.prompt));
-    void workshopNote(`✅ ${name}'s picture is saved: ${path}`);
-    return `Saved ${path}. To show it: ![${str(a.prompt).slice(0, 60).replace(/[[\]]/g, "")}](/api/vault/raw/${path.split("/").map(encodeURIComponent).join("/")})`;
+    const made = await pictureFor(charId, a);
+    if (typeof made === "string") return made;
+    return `Saved ${made.path}. To show it: ![${str(a.prompt).slice(0, 60).replace(/[[\]]/g, "")}](${made.url})`;
   },
 };
+
+/** One picture for a character (the make_picture tool, and the inbound API's /v1/picture): made on the enabled
+ *  picture engine (Draw Things asks about its canvas first), saved in its album, noted in the Workshop log.
+ *  A string back is why it couldn't. */
+export async function pictureFor(charId: string, a: Record<string, unknown>): Promise<string | { path: string; url: string; engine: string }> {
+  const engine = desk().media.images.find((e) => e.enabled);
+  if (!engine) return "No picture engine is set up (Create → Imagine → engines).";
+  const media = await import("../media.ts");
+  const { workshopLine, workshopNote } = await import("../workshop.ts");
+  const name = desk().character(charId)?.name ?? charId;
+  const brief = str(a.prompt).slice(0, 140);
+  void workshopNote(workshopLine(name, `is making a picture on ${engine.name}: ${brief}`, str(a.inspiration)));
+  const [w, h] = SIZES[str(a.size).toLowerCase()] ?? SIZES.square;
+  const pics = await media.makePictures(engine, { prompt: str(a.prompt), negative: str(a.leave_out), width: w, height: h, count: 1, who: name }, () => undefined);
+  const [path] = await media.savePictures(pics, str(a.prompt), str(a.album) || undefined);
+  void workshopNote(`✅ ${name}'s picture is saved: ${path}`);
+  return { path, url: `/api/vault/raw/${path.split("/").map(encodeURIComponent).join("/")}`, engine: engine.name };
+}
 
 export const MAKE_SONG: Tool = {
   name: "make_song",
