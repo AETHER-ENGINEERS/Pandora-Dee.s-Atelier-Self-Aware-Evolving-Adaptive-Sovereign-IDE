@@ -12,7 +12,7 @@ import { httpRequest } from "./httpGet.mjs";
 const EXT = (type) => (/mpeg|mp3/i.test(type) ? "mp3" : /flac/i.test(type) ? "flac" : /ogg/i.test(type) ? "ogg" : /aac|mp4|m4a/i.test(type) ? "m4a" : "wav");
 
 /** dir(): the music library's own folder; now(): the clock (tests). */
-export function createSongFetch({ dir, now = Date.now, fetchFn = httpRequest }) {
+export function createSongFetch({ dir, now = Date.now, fetchFn = httpRequest, onSaved = () => undefined }) {
   const jobs = new Map();
 
   /** A free name in the folder for this title and extension ("Song.wav", then "Song 2.wav"…). */
@@ -75,6 +75,12 @@ export function createSongFetch({ dir, now = Date.now, fetchFn = httpRequest }) 
           st.name = path.basename(target);
         }
         st.state = "done";
+        // a copy for the shared media folder, when one is chosen (mediaShare.mjs)
+        try {
+          onSaved(path.join(dir(), st.name));
+        } catch {
+          /* the song is in the library either way */
+        }
       } catch (e) {
         st.state = "error";
         st.error = st.ctl.signal.aborted ? "Stopped, or it took too long." : e?.cause?.code ? `Couldn't reach the engine (${e.cause.code}).` : e instanceof Error ? e.message : String(e);

@@ -109,7 +109,7 @@ export const MAKE_PICTURE: Tool = {
     const brief = str(a.prompt).slice(0, 140);
     void workshopNote(workshopLine(name, `is making a picture on ${engine.name}: ${brief}`, str(a.inspiration)));
     const [w, h] = SIZES[str(a.size).toLowerCase()] ?? SIZES.square;
-    const pics = await media.makePictures(engine, { prompt: str(a.prompt), negative: str(a.leave_out), width: w, height: h, count: 1 }, () => undefined);
+    const pics = await media.makePictures(engine, { prompt: str(a.prompt), negative: str(a.leave_out), width: w, height: h, count: 1, who: name }, () => undefined);
     const [path] = await media.savePictures(pics, str(a.prompt));
     void workshopNote(`✅ ${name}'s picture is saved: ${path}`);
     return `Saved ${path}. To show it: ![${str(a.prompt).slice(0, 60).replace(/[[\]]/g, "")}](/api/vault/raw/${path.split("/").map(encodeURIComponent).join("/")})`;

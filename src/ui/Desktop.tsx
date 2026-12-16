@@ -22,6 +22,7 @@ import { Classic } from "./Classic.tsx";
 import { Dock } from "./Dock.tsx";
 import { VolumeControl } from "./Volume.tsx";
 import { AskHost } from "./Ask.tsx";
+import { CanvasAskHost } from "./CanvasAsk.tsx";
 import { PropertiesHost } from "./Properties.tsx";
 import { SharedIn } from "./SharedIn.tsx";
 import { TooltipHost } from "./Tooltip.tsx";
@@ -282,6 +283,7 @@ export function Desktop() {
       {drop ? <div className="drop-hint">Drop a character backup to bring them in</div> : null}
       <ContextMenuHost />
       <AskHost />
+      <CanvasAskHost />
       <PropertiesHost />
       <SharedIn />
       <PadsMail />

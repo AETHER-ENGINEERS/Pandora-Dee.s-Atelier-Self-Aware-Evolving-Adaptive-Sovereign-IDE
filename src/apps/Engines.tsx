@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { MediaShareSettings } from "./MediaShareSettings.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { Plus, Trash2 } from "lucide-react";
 import { desk, useDesk } from "../lib/store.ts";
@@ -163,6 +164,16 @@ export function EnginesDialog({ type, onClose }: { type: "images" | "songs"; onC
           ))}
         </div>
         {type === "songs" && list.some((e) => e.kind === "mlx-serve") ? <MacUpdateLine /> : null}
+        {type === "images" ? (
+          <label className="check small">
+            <input type="checkbox" checked={media.canvasQuestion === "skip"} onChange={(ev) => desk().set({ media: { ...desk().media, canvasQuestion: ev.target.checked ? "skip" : "ask" } })} />
+            <span>
+              Draw Things: don't ask, just generate. Left off, SEASIDE asks before each picture whether Draw Things' canvas is ready, so
+              you can place it or start a new canvas first (its API can't move the canvas). Switch it on for unattended runs.
+            </span>
+          </label>
+        ) : null}
+        <MediaShareSettings />
         <label className="check small">
           <input type="checkbox" checked={media.characterTools} onChange={(ev) => desk().set({ media: { ...desk().media, characterTools: ev.target.checked } })} />
           <span>

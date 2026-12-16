@@ -8,6 +8,7 @@ import { Confirm } from "../ui/common.tsx";
 import { openMenu, type MenuItem } from "../ui/ContextMenu.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { askText } from "../ui/Ask.tsx";
+import { Albums } from "./CreateAlbums.tsx";
 
 /**
  * Create: the vault's pictures and PDFs (Gallery), a painter that runs right here (miniPaint, kept offline),
@@ -108,7 +109,7 @@ function openWith(p: string, apps: AppInfo[], onPaint: (p: string) => void): Men
 
 function Gallery({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => void }) {
   const [pics, setPics] = useState<Pic[] | null>(null);
-  const [filter, setFilter] = useState<"all" | Kind>("all");
+  const [filter, setFilter] = useState<"all" | "albums" | Kind>(() => (sessionStorage.getItem("pdd-gallery-show") as Kind) || "all");
   const [q, setQ] = useState("");
   const load = useCallback(() => {
     fetch("/api/vault/tree")
@@ -119,7 +120,7 @@ function Gallery({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
       .catch(() => setPics([]));
   }, []);
   useEffect(load, [load]);
-  const shown = useMemo(() => (pics ?? []).filter((p) => (filter === "all" || p.kind === filter) && (!q || p.path.toLowerCase().includes(q.toLowerCase()))), [pics, filter, q]);
+  const shown = useMemo(() => (pics ?? []).filter((p) => (filter === "all" || filter === "albums" || p.kind === filter) && (!q || p.path.toLowerCase().includes(q.toLowerCase()))), [pics, filter, q]);
   const dflt = (p: Pic) => {
     if (PAINTABLE.test(p.path) && p.kind !== "svg") return onPaint(p.path);
     const app = apps.find((a) => a.installed && a.opens.includes(p.kind));
@@ -129,8 +130,9 @@ function Gallery({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
   return (
     <div className="gallery">
       <div className="toolbar">
-        <select className="select" style={{ width: "auto" }} value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label="Show">
+        <select className="select" style={{ width: "auto" }} value={filter} onChange={(e) => (setFilter(e.target.value as typeof filter), sessionStorage.setItem("pdd-gallery-show", e.target.value))} aria-label="Show">
           <option value="all">Everything</option>
+          <option value="albums">Albums of made pictures</option>
           <option value="image">Pictures</option>
           <option value="svg">Drawings (SVG)</option>
           <option value="pdf">PDFs</option>
@@ -150,7 +152,8 @@ function Gallery({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
           {pics.length ? "Nothing matches." : "No pictures or PDFs in the vault yet. Paste or drop some into a note, save one from Paint, or put them in the vault folder."}
         </div>
       ) : null}
-      <div className="gallery-grid">
+      {filter === "albums" && pics ? <Albums pics={pics.filter((p) => p.kind === "image")} raw={raw} onOpen={(path) => dflt(pics.find((p) => p.path === path)!)} onMenu={(e, path) => openMenu(e, [{ heading: path }, ...openWith(path, apps, onPaint), { sep: true }, { label: "Copy its path", run: () => void copyText(path) }])} /> : null}
+      <div className="gallery-grid" style={filter === "albums" ? { display: "none" } : undefined}>
         {shown.map((p) => (
           <button
             key={p.path}
@@ -371,6 +374,8 @@ function Imagine({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
   const [size, setSize] = useState(0);
   const [count, setCount] = useState(1);
   const [seed, setSeed] = useState("");
+  // the album this batch goes into (blank: one named from the date and prompt)
+  const [album, setAlbum] = useState(() => sessionStorage.getItem("pdd-imagine-album") || "");
   const [made, setMade] = useState<Made[]>(session);
   const [status, setStatus] = useState("");
   const [setup, setSetup] = useState(false);
@@ -406,7 +411,7 @@ function Imagine({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
       const how = editingModel(chosen);
       const pics = await makePictures({ ...engine, ...(chosen ? { model: chosen } : {}), ...(how ? { steps: how.steps } : {}) }, { prompt: prompt.trim(), negative: negative.trim(), width: w, height: h, count, seed: seed.trim() ? Number(seed) : undefined }, setStatus, ctl.signal);
       setStatus("Saving…");
-      const paths = await savePictures(pics, prompt);
+      const paths = await savePictures(pics, prompt, album.trim() || undefined);
       session = [...paths.map((p) => ({ path: p, prompt })), ...session].slice(0, 60);
       setMade(session);
       setStatus("");
@@ -451,8 +456,9 @@ function Imagine({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
         ) : null}
         <textarea className="input" rows={5} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the picture: who or what, where, the light, the style…" aria-label="Prompt" onKeyDown={(e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && void go()} />
         <details>
-          <summary className="small">Leave out, seed</summary>
+          <summary className="small">Album, leave out, seed</summary>
           <textarea className="input small" rows={2} value={negative} onChange={(e) => setNegative(e.target.value)} placeholder="What to leave out (not used by OpenAI-style services)" aria-label="Leave out" />
+          <input className="input small" value={album} onChange={(e) => (setAlbum(e.target.value), sessionStorage.setItem("pdd-imagine-album", e.target.value))} placeholder="Album (blank: today's date and the prompt). Parts with /, like Harbor manga/Chapter 01" aria-label="Album" />
           <input className="input small" value={seed} onChange={(e) => setSeed(e.target.value.replace(/[^0-9]/g, ""))} placeholder="Seed (blank: a new one each time)" aria-label="Seed" />
         </details>
         <div className="row">
@@ -475,7 +481,7 @@ function Imagine({ apps, onPaint }: { apps: AppInfo[]; onPaint: (p: string) => v
           )}
         </div>
         {status ? <div className="small muted">{status}</div> : null}
-        <div className="small faint">Saved in the vault under {desk().media.pictureFolder}/. Ctrl+Enter makes it.</div>
+        <div className="small faint">Saved in the vault under {desk().media.pictureFolder}/, an album for each batch (Gallery → Albums). Ctrl+Enter makes it.</div>
       </div>
       <div className="imagine-results">
         {!made.length ? <div className="empty small faint">What you make shows here.</div> : null}

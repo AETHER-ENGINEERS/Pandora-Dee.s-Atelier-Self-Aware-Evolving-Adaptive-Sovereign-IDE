@@ -74,6 +74,8 @@ export type MediaPrefs = {
   made: MadeSong[];
   /** Songs still being made by an engine that works in jobs. */
   pending?: PendingSong[];
+  /** Draw Things' canvas question before each picture (src/lib/canvasHold.ts): asked unless "skip" (unattended runs). */
+  canvasQuestion?: "ask" | "skip";
   /** Characters may make pictures and songs with a tool (off until switched on). */
   characterTools: boolean;
   /** Production notes added to every song's style, so a lazy engine still aims for a proper mix (on unless switched
