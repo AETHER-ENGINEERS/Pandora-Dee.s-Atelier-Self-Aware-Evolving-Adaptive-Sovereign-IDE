@@ -5,7 +5,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 
 const API = 1;
-const ROUTES = ["/v1/status", "/v1/chats", "/v1/history", "/v1/chat", "/v1/inbox", "/v1/reply", "/v1/flows", "/v1/flow"];
+const ROUTES = ["/v1/status", "/v1/chats", "/v1/history", "/v1/chat", "/v1/speak", "/v1/inbox", "/v1/reply", "/v1/engines", "/v1/picture", "/v1/song", "/v1/flows", "/v1/flow"];
 
 let server = null;
 let cfg = { on: false, port: 15700, lan: false, token: "" };   // 8787 belongs to the Vector bridge (see store.ts)
