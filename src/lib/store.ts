@@ -230,8 +230,9 @@ export const useDesk = create<Store>()(
         const prefs = get().charPrefs;
         const built = BUILT_IN.map((c) => {
           const k = prefs[c.id]?.card;
-          if (!k?.outside && !k?.art) return c;
-          return { ...c, ...(k.outside ? { outside: k.outside } : {}), ...(k.art ? { art: { portrait: "", ...k.art, background: k.art.background ?? c.art.background } } : {}) };
+          if (!k) return c;
+          const words = Object.fromEntries((["short", "tagline", "traits", "greeting"] as const).filter((f) => k[f] !== undefined).map((f) => [f, k[f]]));
+          return { ...c, ...words, ...(k.outside ? { outside: k.outside } : {}), ...(k.art ? { art: { portrait: "", ...k.art, background: k.art.background ?? c.art.background } } : {}) };
         });
         return [...built, ...get().custom];
       },
@@ -276,6 +277,7 @@ export const useDesk = create<Store>()(
           const card = { ...get().charPrefs[id]?.card };
           if ("outside" in patch) card.outside = patch.outside;
           if (patch.art) card.art = { ...card.art, ...patch.art };
+          for (const f of ["short", "tagline", "traits", "greeting"] as const) if (f in patch) (card as Record<string, unknown>)[f] = patch[f];
           get().setCharPrefs(id, { card });
           return;
         }

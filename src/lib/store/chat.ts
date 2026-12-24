@@ -88,7 +88,7 @@ export type CharPrefs = {
   /** A built-in character's card as this desktop has it (store.ts allCharacters): voiced from outside, and pictures
    *  of their own, which take the place of the built-in set (all but the background). Custom characters keep these
    *  on themselves. */
-  card?: { outside?: { by: string }; art?: Partial<Character["art"]> };
+  card?: { outside?: { by: string }; art?: Partial<Character["art"]> } & Partial<Pick<Character, "short" | "tagline" | "traits" | "greeting">>;
   /** Her home is a host (Pandora Dee's home host): she visits this desktop as herself, and her turns here are answered
    *  by her one loop at home, with her own SOUL, memory and tools (server/homeLink.mjs). Her key for it is in her own keys. */
   home?: { host: string; resident: string; as?: string };

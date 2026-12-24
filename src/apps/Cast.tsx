@@ -143,7 +143,7 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
               <span key={t}>{t}</span>
             ))}
           </div>
-          <p>“{c.greeting}”</p>
+          {c.greeting ? <p>“{c.greeting}”</p> : null}
           <p className="small muted">
             {Object.keys(files).length} files · {journalCount} journal day{journalCount === 1 ? "" : "s"} · {memoryLines} memories
           </p>

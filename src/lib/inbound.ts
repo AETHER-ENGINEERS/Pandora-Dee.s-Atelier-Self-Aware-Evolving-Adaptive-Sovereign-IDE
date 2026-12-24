@@ -73,6 +73,33 @@ async function handle(job: Job) {
     speakAs(c.id, message).catch((e) => s.notice(`${c.short} spoke from outside, and the room couldn't answer: ${e instanceof Error ? e.message : String(e)}`));
     return reply(job.id, 200, { ok: true, sent: true, character: c.id, at, answering: Boolean(connection()), session: { id: s.chatId, title: currentChat().title } });
   }
+  // a character voiced from outside writes their own card: their short name, the line about them, their traits and
+  // greeting. Only the card they voice (as=…), and only these fields; with none given it reads the card back.
+  if (job.route === "/v1/self") {
+    const c = outsideChar(String(p.as ?? ""));
+    if (!c) return reply(job.id, 404, err("unknown_character", "No character voiced from outside has that id or name (Characters → profile → Voiced from outside)."));
+    const patch: Partial<Pick<typeof c, "short" | "tagline" | "traits" | "greeting">> = {};
+    if (p.short !== undefined) {
+      const short = String(p.short).trim();
+      if (!short) return reply(job.id, 400, err("empty_short", "A short name can't be empty: it's what the room calls you."));
+      patch.short = short;
+    }
+    if (p.tagline !== undefined) patch.tagline = String(p.tagline).trim();
+    if (p.greeting !== undefined) patch.greeting = String(p.greeting).trim();
+    if (p.traits !== undefined) {
+      // a JSON list (["Warm","Builder"]), or the same comma separated
+      let list: unknown;
+      try {
+        list = JSON.parse(String(p.traits));
+      } catch {
+        list = String(p.traits).split(",");
+      }
+      patch.traits = (Array.isArray(list) ? list : [list]).map((t) => String(t).trim()).filter(Boolean);
+    }
+    if (Object.keys(patch).length) s.updateCharacter(c.id, patch);
+    const now = desk().character(c.id) ?? c;
+    return reply(job.id, 200, { ok: true, character: now.id, changed: Object.keys(patch), card: { name: now.name, short: now.short, tagline: now.tagline, traits: now.traits, greeting: now.greeting } });
+  }
   // what SEASIDE can make: names and kinds only (addresses and keys stay here)
   if (job.route === "/v1/engines") {
     const m = desk().media;
