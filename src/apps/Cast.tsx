@@ -137,12 +137,15 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
         </div>
         <div>
           <h2 style={{ color: c.accent }}>{c.name}</h2>
-          <p className="muted">{c.tagline}</p>
-          <div className="traits" style={{ marginBottom: 10 }}>
-            {c.traits.map((t) => (
-              <span key={t}>{t}</span>
-            ))}
-          </div>
+          {/* each line only when it says something: an empty card (one its character hasn't written yet) leaves no gaps */}
+          {c.tagline ? <p className="muted">{c.tagline}</p> : null}
+          {c.traits.length ? (
+            <div className="traits" style={{ marginBottom: 10 }}>
+              {c.traits.map((t) => (
+                <span key={t}>{t}</span>
+              ))}
+            </div>
+          ) : null}
           {c.greeting ? <p>“{c.greeting}”</p> : null}
           <p className="small muted">
             {Object.keys(files).length} files · {journalCount} journal day{journalCount === 1 ? "" : "s"} · {memoryLines} memories

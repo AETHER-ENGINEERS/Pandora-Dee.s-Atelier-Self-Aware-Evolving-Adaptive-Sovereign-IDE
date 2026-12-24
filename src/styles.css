@@ -330,6 +330,8 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .cast-narrow .cast-list { grid-template-columns: 1fr; }
 .cast-narrow .cast-card { flex-direction: row; align-items: center; }
 .cast-narrow .cast-card .pic { width: 54px; height: 54px; flex: none; border-radius: 10px; margin: 6px; }
+/* a figure (a cut-out) stands whole in the frame; a picture with its background fills it */
+.profile .pic .figure img { object-fit: contain; object-position: center bottom; }
 .cast-narrow .cast-card .traits, .cast-narrow .cast-card .tl { display: none; }
 .cast-narrow .profile { grid-template-columns: 1fr; }
 
