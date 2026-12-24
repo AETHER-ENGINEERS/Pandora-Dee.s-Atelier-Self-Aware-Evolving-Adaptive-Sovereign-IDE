@@ -225,7 +225,16 @@ export const useDesk = create<Store>()(
         }),
       resetLayout: () => set({ wins: defaultWins() }),
 
-      allCharacters: () => [...BUILT_IN, ...get().custom],
+      // a built-in character wears their card as this desktop has it (CharPrefs.card): voiced from outside, own pictures
+      allCharacters: () => {
+        const prefs = get().charPrefs;
+        const built = BUILT_IN.map((c) => {
+          const k = prefs[c.id]?.card;
+          if (!k?.outside && !k?.art) return c;
+          return { ...c, ...(k.outside ? { outside: k.outside } : {}), ...(k.art ? { art: { portrait: "", ...k.art, background: k.art.background ?? c.art.background } } : {}) };
+        });
+        return [...built, ...get().custom];
+      },
       character: (id) => get().allCharacters().find((c) => c.id === (id === "babalon-adult" ? "babalon" : id)),
       visibleCharacters: () => get().allCharacters().filter((c) => c.shelf !== "adult" || get().adultOpen),
       roomCharacters: () => {
@@ -261,7 +270,17 @@ export const useDesk = create<Store>()(
           custom: [...s.custom.filter((x) => x.id !== c.id), { ...c, builtIn: false }],
           files: { ...s.files, [c.id]: { ...c.files, ...(s.files[c.id] ?? {}) } },
         })),
-      updateCharacter: (id, patch) => set((s) => ({ custom: s.custom.map((c) => (c.id === id ? { ...c, ...patch } : c)) })),
+      updateCharacter: (id, patch) => {
+        // a built-in character's card: who speaks for them and their pictures go in their own settings
+        if (BUILT_IN.some((b) => b.id === id)) {
+          const card = { ...get().charPrefs[id]?.card };
+          if ("outside" in patch) card.outside = patch.outside;
+          if (patch.art) card.art = { ...card.art, ...patch.art };
+          get().setCharPrefs(id, { card });
+          return;
+        }
+        set((s) => ({ custom: s.custom.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+      },
       removeCharacter: (id) =>
         set((s) => {
           const files = { ...s.files };

@@ -209,6 +209,7 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
         <HomeHost c={c} />
         <CharUsage c={c} />
         <CharBody c={c} />
+        {c.builtIn ? <BuiltInCard c={c} /> : null}
         {!c.builtIn ? (
           <>
             <div className="divider" />
@@ -235,23 +236,7 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
               <span>Traits (comma separated)</span>
               <input className="input" value={c.traits.join(", ")} onChange={(e) => desk().updateCharacter(c.id, { traits: e.target.value.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 5) })} />
             </div>
-            <div className="field">
-              <span>Voiced from outside</span>
-              <label className="check" style={{ padding: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(c.outside)}
-                  onChange={(e) => desk().updateCharacter(c.id, { outside: e.target.checked ? { by: c.outside?.by || "another program" } : undefined })}
-                />
-                <span>
-                  Someone outside the desktop speaks for {c.short} (another AI or program, through the inbound API with <code>as={c.id}</code>). {c.short} is in the room like
-                  anyone, but never answers on a model here.
-                </span>
-              </label>
-              {c.outside ? (
-                <input className="input" value={c.outside.by} placeholder="Who speaks for them" onChange={(e) => desk().updateCharacter(c.id, { outside: { by: e.target.value } })} aria-label="Who speaks for them" />
-              ) : null}
-            </div>
+            <CharOutside c={c} />
             <div className="row">
               <button className="btn" onClick={() => picRef.current?.click()}>
                 Picture from this device…
@@ -296,6 +281,68 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
         />
       ) : null}
     </div>
+  );
+}
+
+/** Voiced from outside: someone outside the desktop speaks for them through the inbound API. */
+function CharOutside({ c }: { c: Character }) {
+  return (
+    <div className="field">
+      <span>Voiced from outside</span>
+      <label className="check" style={{ padding: 0 }}>
+        <input
+          type="checkbox"
+          checked={Boolean(c.outside)}
+          onChange={(e) => desk().updateCharacter(c.id, { outside: e.target.checked ? { by: c.outside?.by || "another program" } : undefined })}
+        />
+        <span>
+          Someone outside the desktop speaks for {c.short} (another AI or program, through the inbound API with <code>as={c.id}</code>). {c.short} is in the room like
+          anyone, but never answers on a model here.
+        </span>
+      </label>
+      {c.outside ? (
+        <input className="input" value={c.outside.by} placeholder="Who speaks for them" onChange={(e) => desk().updateCharacter(c.id, { outside: { by: e.target.value } })} aria-label="Who speaks for them" />
+      ) : null}
+    </div>
+  );
+}
+
+/** A built-in character's card on this desktop: who speaks for them, and pictures of their own. */
+function BuiltInCard({ c }: { c: Character }) {
+  const own = useDesk((s) => s.charPrefs[c.id]?.card?.art);
+  const picRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <div className="divider" />
+      <h4>Their card here</h4>
+      <CharOutside c={c} />
+      <div className="row">
+        <button className="btn" onClick={() => picRef.current?.click()}>
+          Picture from this device…
+        </button>
+        {own ? (
+          <button className="btn" onClick={() => desk().setCharPrefs(c.id, { card: { ...desk().charPrefs[c.id]?.card, art: undefined } })}>
+            Back to the pictures they came with
+          </button>
+        ) : null}
+      </div>
+      <input
+        ref={picRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            const pic = await shrinkPicture(f, 512);
+            desk().updateCharacter(c.id, { art: { portrait: pic } as Character["art"] });
+          } catch (err) {
+            desk().say(err instanceof Error ? err.message : String(err));
+          }
+        }}
+      />
+    </>
   );
 }
 
