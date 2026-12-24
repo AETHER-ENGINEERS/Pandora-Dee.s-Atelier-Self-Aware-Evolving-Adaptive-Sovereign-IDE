@@ -481,3 +481,16 @@ export function foldBabalon<T extends { files?: Record<string, Record<string, st
   }
   return out;
 }
+
+/** A name as a slug: lower case, every run of spaces and punctuation one "-" ("Pandora Dee Fae" → "pandora-dee-fae"). */
+export const slugOf = (s: string) => s.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+
+/** Whether `want` names this character: their id, name or short name, as typed or as a slug of it (the inbound API's
+ *  `as=`, which other programs often send slugged: "pandora-dee-fae"). */
+export function answersTo(c: Pick<Character, "id" | "name" | "short">, want: string) {
+  const w = want.trim().toLowerCase();
+  if (!w) return false;
+  if (c.id === w || c.name.toLowerCase() === w || c.short.toLowerCase() === w) return true;
+  const s = slugOf(w);
+  return Boolean(s) && (slugOf(c.id) === s || slugOf(c.name) === s || slugOf(c.short) === s);
+}

@@ -1,6 +1,7 @@
 // Answers the inbound API (/v1/…): the desktop server collects requests, this does the work.
 
 import { desk } from "./store.ts";
+import { answersTo } from "./characters.ts";
 import { allowed } from "./privacy.ts";
 import { isRunning, outsideInbox, replyAsOutside, say, speakAs } from "./agent.ts";
 import { chatList, currentChat, loadChat } from "./chats.ts";
@@ -22,7 +23,7 @@ const err = (code: string, message: string) => ({ ok: false, error: { code, mess
 function outsideChar(want: string) {
   const w = want.trim().toLowerCase();
   if (!w) return undefined;
-  return desk().allCharacters().find((x) => x.outside && (x.id === w || x.name.toLowerCase() === w || x.short.toLowerCase() === w));
+  return desk().allCharacters().find((x) => x.outside && answersTo(x, w));
 }
 
 function connection() {
@@ -48,7 +49,7 @@ async function handle(job: Job) {
   // a character voiced from outside: what's waiting for them from the bridges, and answering there
   if (job.route === "/v1/inbox" || job.route === "/v1/reply") {
     const want = String(p.as ?? "").trim().toLowerCase();
-    const c = s.allCharacters().find((x) => x.outside && (x.id === want || x.name.toLowerCase() === want || x.short.toLowerCase() === want));
+    const c = outsideChar(want);
     if (!c) return reply(job.id, 404, err("unknown_character", "Say which character voiced from outside (as=…)."));
     if (job.route === "/v1/inbox") return reply(job.id, 200, { ok: true, character: c.id, waiting: outsideInbox(c.id, p.take === "1") });
     const message = String(p.message ?? "").trim();
@@ -160,7 +161,7 @@ async function handle(job: Job) {
     let as = "";
     if (p.as) {
       const want = String(p.as).trim().toLowerCase();
-      const c = s.allCharacters().find((x) => x.outside && (x.id === want || x.name.toLowerCase() === want || x.short.toLowerCase() === want));
+      const c = outsideChar(want);
       if (!c) return reply(job.id, 404, err("unknown_character", "No character voiced from outside has that id or name (Characters → profile → Voiced from outside)."));
       if (!s.roomCharacters().some((x) => x.id === c.id)) s.join(c.id);
       as = c.id;

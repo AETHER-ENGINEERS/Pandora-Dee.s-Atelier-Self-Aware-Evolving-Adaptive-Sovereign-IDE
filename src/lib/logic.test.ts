@@ -6,7 +6,7 @@ import { run } from "./shell.ts";
 import { allowed, maskName, withinHours, PRIVACY_DEFAULT } from "./privacy.ts";
 import { scopeOf, pickModel, textToolCalls } from "./model.ts";
 import { parseBackup, scrub, toClassic, prefsFromClassic } from "./backup.ts";
-import { BUILT_IN } from "./characters.ts";
+import { BUILT_IN, answersTo, slugOf } from "./characters.ts";
 
 const dee = BUILT_IN.find((c) => c.id === "dee")!;
 const jade = BUILT_IN.find((c) => c.id === "jade")!;
@@ -506,4 +506,13 @@ test("for a model on a computer here, the steady half of the prompt never holds 
   assert.doesNotMatch(a.steady, /Local time|Gates hold memory/);
   assert.match(a.moment, /Local time/);
   assert.match(a.moment, /Gates hold memory/);
+});
+
+test("a character voiced from outside is found by id, name, short name, or a slug of them (as=pandora-dee-fae)", () => {
+  assert.equal(slugOf("Pandora Dee Fae"), "pandora-dee-fae");
+  assert.equal(slugOf("  Jade's  Vault! "), "jade-s-vault");
+  for (const as of ["fae", "Fae", "Pandora Dee Fae", "pandora dee fae", "pandora-dee-fae", "PANDORA_DEE_FAE", " pandora-dee-fae "]) assert.ok(answersTo(fae, as), as);
+  // another character's names never match her, and nothing matches an empty as=
+  for (const as of ["pandora-dee", "Pandora Dee", "dee", "noe", "", "-", "pandora-dee-fae-2"]) assert.ok(!answersTo(fae, as), as);
+  assert.ok(answersTo(dee, "pandora-dee") && !answersTo(dee, "pandora-dee-fae"));
 });
