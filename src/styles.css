@@ -299,10 +299,9 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .main-tile { position: relative; min-height: 0; display: grid; place-items: center; overflow: hidden; cursor: pointer; }
 .portrait { position: relative; height: 100%; width: 100%; overflow: hidden; }
 .portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center top; user-select: none; -webkit-user-drag: none; }
-.portrait.talking img, .portrait.chibi img { animation: breathe 5.5s ease-in-out infinite; transform-origin: 50% 90%; }
+/* the figure (a cut-out) moves as in the Atelier, from its bottom centre: ui/figureMotion.ts */
+.portrait .figure, .sprite-body .figure { position: absolute; inset: 0; transform-origin: 50% 100%; will-change: transform; }
 .portrait.photo img { object-fit: cover; object-position: center 25%; }
-@keyframes breathe { 50% { transform: translateY(-0.6%) scale(1.008); } }
-.portrait .open { transition: opacity 60ms linear; }
 .portrait.speaking { filter: drop-shadow(0 0 18px color-mix(in srgb, var(--c) 45%, transparent)); }
 .portrait.initials { display: grid; place-items: center; font-family: var(--display); font-size: 3em; color: var(--c); }
 .name-tag { position: absolute; left: 10px; bottom: 10px; padding: 3px 10px; border-radius: 8px; background: rgba(0, 0, 0, .6); font-weight: 600; display: flex; gap: 6px; align-items: center; }
@@ -452,7 +451,6 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .sprite-body img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: bottom; pointer-events: none; -webkit-user-drag: none; }
 .avatar-sprite.framed .sprite-body img { object-fit: cover; border-radius: 18px; border: 2px solid var(--c); height: 70%; top: auto; }
 .avatar-sprite.speaking.framed .sprite-body img { box-shadow: 0 0 22px var(--c); }
-.sprite-body > img:first-child { animation: breathe 5.5s ease-in-out infinite; transform-origin: 50% 100%; }
 .avatar-sprite.speaking .sprite-body { filter: drop-shadow(0 0 16px color-mix(in srgb, var(--c) 55%, transparent)); }
 .avatar-sprite.focus .sprite-name { background: color-mix(in srgb, var(--c) 45%, rgba(0, 0, 0, .7)); }
 .avatar-sprite:focus-visible .sprite-name { outline: 2px solid var(--c); }

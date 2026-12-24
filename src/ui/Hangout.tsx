@@ -1,6 +1,7 @@
 import { poseItems, snapPictures } from "../lib/poses.ts";
 import { useEffect, useRef, useState } from "react";
 import { FullAvatar } from "./FullAvatar.tsx";
+import { useFigureMotion } from "./figureMotion.ts";
 import { runSlash } from "./slash.ts";
 import { MessagesSquare, Monitor, Send, Square, Settings as SettingsIcon, Users } from "lucide-react";
 import { APPS, desk, inToddler, useDesk } from "../lib/store.ts";
@@ -168,6 +169,7 @@ function Avatar({
   const look = useDesk((s) => s.charPrefs[c.id]?.look);
   const avatar = useDesk((s) => s.charPrefs[c.id]?.avatar);
   const el = useRef<HTMLDivElement>(null);
+  const motion = useFigureMotion(talking, mouth);
   // their own look first (right-click → Show as), then the scene's style
   const sc = c.art.scene;
   const chosen = look === "avatar" && avatar ? "avatar" : look === "photo" && c.art.portrait ? "photo" : look === "chibi" || (hang.style === "chibi" && look !== "talking" && look !== "photo") ? "chibi" : "talking";
@@ -242,11 +244,14 @@ function Avatar({
         {style === "avatar" && avatar ? (
           <FullAvatar charId={c.id} a={avatar} />
         ) : still ? (
-          <img src={still} alt="" draggable={false} />
+          // only a cut-out figure moves (the Atelier's motion, ui/figureMotion.ts); a framed picture stays still
+          <div className="figure" ref={framed ? undefined : motion.fig}>
+            <img src={still} alt="" draggable={false} />
+            {open ? <img className="open" ref={motion.open} src={open} alt="" draggable={false} style={{ opacity: 0 }} /> : null}
+          </div>
         ) : (
           <span className="sprite-initials">{c.short.slice(0, 2)}</span>
         )}
-        {open ? <img className="open" src={open} alt="" draggable={false} style={{ opacity: talking ? Math.min(1, mouth * 0.95) : 0 }} /> : null}
       </div>
       <span className="sprite-name">{c.short}</span>
     </div>
