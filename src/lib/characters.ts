@@ -19,8 +19,9 @@ export type Character = {
     open?: string;
     chibi?: string;
     background?: string;
-    /** Transparent cut-outs for standing in a scene (hangout). */
-    scene?: { still: string; open?: string; chibi?: string };
+    /** Transparent cut-outs for standing in a scene (hangout). `full`: still and open show the whole figure, head to
+     *  feet; without it they're a bust, and the scene shows the full chibi figure instead. */
+    scene?: { still: string; open?: string; chibi?: string; full?: boolean };
   };
   /** Added to the voice pitch so several characters don't sound identical. */
   pitch: number;

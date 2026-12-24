@@ -169,8 +169,11 @@ function Avatar({
   const avatar = useDesk((s) => s.charPrefs[c.id]?.avatar);
   const el = useRef<HTMLDivElement>(null);
   // their own look first (right-click → Show as), then the scene's style
-  const style = look === "avatar" && avatar ? "avatar" : look === "photo" && c.art.portrait ? "photo" : look === "chibi" || (hang.style === "chibi" && look !== "talking" && look !== "photo") ? "chibi" : "talking";
   const sc = c.art.scene;
+  const chosen = look === "avatar" && avatar ? "avatar" : look === "photo" && c.art.portrait ? "photo" : look === "chibi" || (hang.style === "chibi" && look !== "talking" && look !== "photo") ? "chibi" : "talking";
+  // in a scene everyone stands as a whole figure: a talking cut-out that is only a bust gives way to their full
+  // chibi figure until they have full-length talking art (scene.full)
+  const style = chosen === "talking" && sc && !sc.full && sc.chibi ? "chibi" : chosen;
   const still = style === "photo" ? c.art.portrait : sc ? (style === "chibi" ? sc.chibi ?? sc.still : sc.still) : c.art.portrait || c.art.still;
   const open = sc && style === "talking" ? sc.open : undefined;
   const framed = style === "photo" || (!sc && style !== "avatar");

@@ -7,8 +7,10 @@ import { characterMenu } from "../ui/menus.ts";
 import { FullAvatar } from "../ui/FullAvatar.tsx";
 
 /** The animated face: anime bust with lip-sync, chibi, or the photo. */
-export function Face({ c, look, mouth, speaking }: { c: Character; look: Look; mouth: number; speaking: boolean }) {
+export function Face({ c, look: chosen, mouth, speaking }: { c: Character; look: Look; mouth: number; speaking: boolean }) {
   const avatar = useDesk((s) => s.charPrefs[c.id]?.avatar);
+  // shown whole, never as a bust: talking art that is only a bust gives way to the full chibi figure (as in scenes)
+  const look: Look = chosen === "talking" && c.art.scene && !c.art.scene.full && c.art.chibi ? "chibi" : chosen;
   if (look === "avatar" && avatar)
     return (
       <div className={`portrait full-look${speaking ? " speaking" : ""}`} style={{ ["--c" as string]: c.accent }}>
@@ -33,7 +35,7 @@ export function Face({ c, look, mouth, speaking }: { c: Character; look: Look; m
   if (look === "chibi" && c.art.chibi)
     return (
       <div className={`portrait chibi${speaking ? " speaking" : ""}`} style={{ ["--c" as string]: c.accent }}>
-        <img src={c.art.chibi} alt={c.name} draggable={false} style={speaking ? { transform: `translateY(${-mouth * 2}%)` } : undefined} />
+        <img src={c.art.scene?.chibi || c.art.chibi} alt={c.name} draggable={false} style={speaking ? { transform: `translateY(${-mouth * 2}%)` } : undefined} />
       </div>
     );
   return (
