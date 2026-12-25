@@ -14,6 +14,8 @@ test("an album asked for is kept, made safe, with up to three parts", () => {
   assert.equal(albumFor("x", d, "Harbor manga/Chapter 01/Panels"), "Harbor manga/Chapter 01/Panels");
   assert.equal(albumFor("x", d, ' bad:name?/ ../ ok "one" /a/b/c'), "bad name/ok one/a");
   assert.equal(albumFor("x", d, " / "), "2026-12-15 x");
+  assert.equal(albumFor("x", d, "Pictures/made/paper-theatre"), "paper-theatre", "a path to the pictures folder means the album inside it");
+  assert.equal(albumFor("x", d, "/pictures/made/First Frost/Hares"), "First Frost/Hares");
 });
 
 test("a made file has the time to the second, so batches never overwrite", () => {

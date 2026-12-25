@@ -47,6 +47,7 @@ export async function handle(c, req, res, url, parts) {
     try {
       if (parts[1] === "status" && m === "GET") return send(res, 200, H.status());
       if (parts[1] === "events" && m === "GET") return void H.connect(req, res);
+      if (parts[1] === "media" && m === "GET") return void (await H.media(req, res, url.pathname.split("/vector-host/media/")[1] || ""));
       if (parts[1] === "asset" && m === "GET") return serveRange(req, res, H.assetPath(url.searchParams.get("p")));
       // a Mini App from Vector's own folders, into Games & Apps (the same file is found again, a new version added)
       if (parts[1] === "import-xdc" && m === "POST") {

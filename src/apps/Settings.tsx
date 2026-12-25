@@ -26,10 +26,10 @@ import { Confirm, PersonAvatar, RiskDialog, Seg, Sensitive } from "../ui/common.
 import { useWidth } from "../ui/hooks.ts";
 import { download } from "../lib/backup.ts";
 import { ACTIONS, bindingOf, comboOf, showCombo } from "../ui/shortcuts.ts";
-import { APPS, DOCK_DEFAULT, HANG_DEFAULT, KID_RULE_DEFAULTS, KID_RULE_LABELS, type AppId, type ClassicApp, type DockPrefs, type KidRules } from "../lib/store.ts";
+import { APPS, DOCK_DEFAULT, HANG_DEFAULT, KID_RULE_DEFAULTS, KID_RULE_LABELS, type ClassicApp, type DockPrefs, type KidRules } from "../lib/store.ts";
 import { library } from "../lib/xdc.ts";
 import { backupNow, listBackups, restore, testServer, type RemoteBackup } from "../lib/serverBackup.ts";
-import { ICONS } from "../ui/desktopApi.tsx";
+import { AppIcon } from "../ui/AppIcon.tsx";
 import { exportJsonl, type Filter, type Format } from "../lib/trajectories.ts";
 import { ROUTER_AT } from "../lib/skills.ts";
 import type { ChatPrefs, NotesPrefs } from "../lib/store.ts";
@@ -37,6 +37,7 @@ import { formatDate } from "../lib/templates.ts";
 import { CLOCK_DEFAULT, formatClock, REGIONS, validLocale, validZone, zones, type ClockPrefs } from "../lib/clock.ts";
 import { FromOtherDevices, TravelSwitch } from "../ui/Travel.tsx";
 import { BOX, installModule, lookForModules, type Found } from "../lib/modules.ts";
+import { SoundSettings } from "./SoundSettings.tsx";
 
 type Section = "ai" | "chat" | "notes" | "look" | "clock" | "dock" | "hangout" | "voice" | "shortcuts" | "touch" | "classic" | "privacy" | "accounts" | "adult" | "storage" | "modules" | "memory" | "backup";
 
@@ -499,6 +500,7 @@ function LookSection() {
         Window sizes and positions are remembered on this device. The colour follows whoever is in focus.
       </p>
       <CatsSettings />
+      <SoundSettings />
     </>
   );
 }
@@ -1127,6 +1129,10 @@ function DockSection() {
         <input type="checkbox" checked={d.labels} onChange={(e) => set({ labels: e.target.checked })} />
         <span>Show names under the icons</span>
       </label>
+      <label className="check">
+        <input type="checkbox" checked={d.painted !== false} onChange={(e) => set({ painted: e.target.checked })} />
+        <span>Painted icons, in the dock and on windows (off: line icons)</span>
+      </label>
       <label className="field" style={{ maxWidth: 380 }}>
         <span>Icon size (px)</span>
         <Num min={30} max={72} value={d.size} onChange={(n) => set({ size: n })} />
@@ -1136,7 +1142,7 @@ function DockSection() {
         {d.items.map((id, i) => (
           <div key={`${id}-${i}`} className="version">
             <span className="faint" style={{ width: 26, display: "grid", placeItems: "center" }}>
-              {id === "|" ? "—" : id in ICONS ? ICONS[id as AppId](16) : null}
+              {id === "|" ? "—" : <AppIcon id={id} size={16} art={28} />}
             </span>
             <span className="grow">{dockName(id)}</span>
             <button className="icon-btn" aria-label={`Move ${dockName(id)} earlier`} disabled={i === 0} onClick={() => move(i, -1)}>

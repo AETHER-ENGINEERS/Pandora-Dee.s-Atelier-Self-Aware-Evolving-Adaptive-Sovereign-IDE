@@ -580,6 +580,10 @@ export function deskServer() {
       // (a listener here replaces Node's own exit on Ctrl+C, so it exits itself once the engine is closed)
       for (const sig of ["SIGINT", "SIGTERM"]) process.once(sig, () => (stdio.closeAll(), void Promise.resolve(engine.close()).finally(() => process.exit(130))));
       server.middlewares.use(handle);
+      // Vector was running when this server reloaded (a server file changed, or an update): the reload stopped it
+      // (vectorHost.mjs), so start it again instead of leaving it off until someone opens its window
+      const vhPort = globalThis.__pddVectorHostPort;
+      if (vhPort) setTimeout(() => { try { vectorHost().start(vhPort, true); } catch (e) { console.warn("[pandora] Vector didn't start again:", e?.message || e); } }, 300);
     },
     configurePreviewServer(server) {
       server.httpServer?.on("upgrade", pictureSocket);

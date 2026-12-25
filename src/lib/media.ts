@@ -17,8 +17,15 @@ import { albumFor, madeFile } from "./pictureAlbums.ts";
 import yue2Workflow from "./workflows/yue2-text2music.json";
 import { engineLyrics, parseSong, styleWithArrangement } from "./songText.ts";
 
-export type PictureAsk = { prompt: string; negative?: string; width: number; height: number; seed?: number; count?: number; /** who asked, for Draw Things' canvas question */ who?: string };
-export type SongAsk = { title: string; style: string; lyrics: string; seconds: number; seed?: number; instrumental?: boolean };
+export type PictureAsk = { prompt: string; negative?: string; width: number; height: number; seed?: number; count?: number; /** who asked, for Draw Things' canvas question */ who?: string; /** any of the engine's own settings, for this picture */ settings?: Record<string, unknown> };
+export type SongAsk = { title: string; style: string; lyrics: string; seconds: number; seed?: number; instrumental?: boolean; /** any of the engine's own settings, for this song */ settings?: Record<string, unknown> };
+
+/** The engine's own settings for one request: its saved ones, then the request's (the user, 2026-12-25: "if Draw
+ *  Things has an API setting for it it should be available to any human or AI using Seaside to talk to it, same for
+ *  musicgen"). Spread after the desktop's own values, so any of them can be changed. */
+export function ownSettings(e: { settings?: Record<string, unknown> }, a: { settings?: Record<string, unknown> }): Record<string, unknown> {
+  return { ...(e.settings ?? {}), ...(a.settings ?? {}) };
+}
 export type Progress = (text: string) => void;
 
 const trim = (u: string) => u.trim().replace(/\/+$/, "");
@@ -229,6 +236,26 @@ export async function downloadStatus(e: SongEngine, model: string): Promise<Mode
   return json<ModelDownload>(e, `/v1/models/download?model=${encodeURIComponent(model)}`, { timeout: 20 });
 }
 
+/** What the engine says its settings are now, by their API names, for anyone choosing settings (the engine_settings
+ *  tool, Settings › engines). Draw Things answers GET / with its whole configuration; Automatic1111 has
+ *  /sdapi/v1/options. Other engines don't list theirs: null. */
+export async function engineSettings(e: ImageEngine | SongEngine): Promise<Record<string, unknown> | null> {
+  if (e.kind !== "a1111") return null;
+  for (const path of ["/", "/sdapi/v1/options"]) {
+    try {
+      const j = await json<Record<string, unknown>>(e, path, { timeout: 20 });
+      if (j && typeof j === "object" && !Array.isArray(j)) {
+        // the last prompt isn't a setting
+        const { prompt: _p, negative_prompt: _n, ...rest } = j;
+        return rest;
+      }
+    } catch {
+      /* the next */
+    }
+  }
+  return null;
+}
+
 // ---------- pictures ----------
 
 export async function makePictures(e: ImageEngine, a: PictureAsk, progress: Progress, signal?: AbortSignal): Promise<Blob[]> {
@@ -236,7 +263,7 @@ export async function makePictures(e: ImageEngine, a: PictureAsk, progress: Prog
   const count = Math.max(1, Math.min(4, a.count ?? 1));
   progress("Asking…");
   if (e.kind === "openai") {
-    const body = { model: e.model || "gpt-image-1", prompt: a.prompt, n: count, size: `${a.width}x${a.height}` };
+    const body = { model: e.model || "gpt-image-1", n: count, size: `${a.width}x${a.height}`, ...ownSettings(e, a), prompt: a.prompt };
     let r = await call(e, "/images/generations", { body: { ...body, response_format: "b64_json" }, timeout: 300, signal });
     // some services (gpt-image-1) refuse response_format; they answer with base64 anyway
     if (r.status === 400) r = await call(e, "/images/generations", { body, timeout: 300, signal });
@@ -248,8 +275,10 @@ export async function makePictures(e: ImageEngine, a: PictureAsk, progress: Prog
   if (e.kind === "a1111") {
     await canvasReady(e, { prompt: a.prompt, who: a.who, count }, progress, signal, () => json(e, "/sdapi/v1/options", { timeout: 15 }));
     const j = await json<{ images?: string[] }>(e, "/sdapi/v1/txt2img", {
-      body: { ...asModel(e.model), prompt: a.prompt, negative_prompt: a.negative || "", width: a.width, height: a.height, steps: e.steps || 20, seed, batch_size: count, n_iter: 1 },
-      timeout: 600,
+      body: { ...asModel(e.model), width: a.width, height: a.height, steps: e.steps || 20, seed, batch_size: count, n_iter: 1, ...ownSettings(e, a), prompt: a.prompt, negative_prompt: a.negative || "" },
+      // Draw Things paints a picture it was asked for even after the asker stops waiting, so giving up early only
+      // adds to its queue (the asker tries again): wait as long as the relay can, an hour
+      timeout: 3600,
       signal,
     });
     if (!j.images?.length) throw new Error(`${e.name} gave back no pictures.`);
@@ -271,7 +300,7 @@ export async function makePictures(e: ImageEngine, a: PictureAsk, progress: Prog
   return runComfy(e, wf, "images", progress, signal);
 }
 
-export type EditAsk = { prompt: string; image: Blob; width: number; height: number; transparent?: boolean; /** img2img engines: how much may change, 0..1 */ strength?: number; /** img2img engines: guidance, when the model wants its own */ guidance?: number; who?: string };
+export type EditAsk = { prompt: string; image: Blob; width: number; height: number; settings?: Record<string, unknown>; transparent?: boolean; /** img2img engines: how much may change, 0..1 */ strength?: number; /** img2img engines: guidance, when the model wants its own */ guidance?: number; who?: string };
 /** An OpenAI-style image size near the asked shape (the sizes gpt-image-1 takes). */
 const editSize = (w: number, h: number) => (w > h * 1.15 ? "1536x1024" : h > w * 1.15 ? "1024x1536" : "1024x1024");
 const toB64 = async (b: Blob) => {
@@ -314,7 +343,7 @@ export async function editPicture(e: ImageEngine, a: EditAsk, progress: Progress
   if (e.kind === "a1111") {
     await canvasReady(e, { prompt: a.prompt, who: a.who }, progress, signal, () => json(e, "/sdapi/v1/options", { timeout: 15 }));
     const j = await json<{ images?: string[] }>(e, "/sdapi/v1/img2img", {
-      body: { ...asModel(e.model), init_images: [await toB64(a.image)], prompt: a.prompt, denoising_strength: a.strength ?? 0.55, ...(a.guidance ? (/\.ckpt$/i.test(e.model ?? "") ? { guidance_scale: a.guidance } : { cfg_scale: a.guidance }) : {}), width: a.width, height: a.height, steps: e.steps || 20, seed: randomSeed() },
+      body: { ...asModel(e.model), denoising_strength: a.strength ?? 0.55, ...(a.guidance ? (/\.ckpt$/i.test(e.model ?? "") ? { guidance_scale: a.guidance } : { cfg_scale: a.guidance }) : {}), width: a.width, height: a.height, steps: e.steps || 20, seed: randomSeed(), ...ownSettings(e, a), init_images: [await toB64(a.image)], prompt: a.prompt },
       timeout: 600,
       signal,
     });
@@ -460,7 +489,7 @@ export async function makeSong(e: SongEngine, a: SongAsk, progress: Progress, si
   const seconds = Math.max(10, Math.min(600, Math.round(a.seconds)));
   const style = styleWithArrangement(withNotes(a.style), sent.notes);
   if (e.kind === "mlx-serve") {
-    const body = { ...(e.model ? { model: e.model } : {}), prompt: style, lyrics, duration_seconds: seconds, seed, ...(a.title ? { title: a.title } : {}) };
+    const body = { ...(e.model ? { model: e.model } : {}), duration_seconds: seconds, seed, ...(a.title ? { title: a.title } : {}), ...ownSettings(e, a), prompt: style, lyrics };
     if (await bridgeJobs(e)) {
       // the MLX Audio bridge: a job, so a long song survives a reload or a dropped connection
       progress("Queued…");
@@ -502,7 +531,7 @@ export async function makeSong(e: SongEngine, a: SongAsk, progress: Progress, si
   if (e.kind === "acestep") {
     progress("Queued…");
     const made = await json<{ data?: { task_id?: string } }>(e, "/release_task", {
-      body: { prompt: style, lyrics, audio_duration: seconds, batch_size: 1, audio_format: "mp3", seed, use_random_seed: false, ...(e.model ? { model: e.model } : {}) },
+      body: { audio_duration: seconds, batch_size: 1, audio_format: "mp3", seed, use_random_seed: false, ...(e.model ? { model: e.model } : {}), ...ownSettings(e, a), prompt: style, lyrics },
       signal,
     });
     const id = made.data?.task_id;

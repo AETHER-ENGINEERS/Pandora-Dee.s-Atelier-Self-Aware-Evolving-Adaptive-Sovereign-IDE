@@ -6,7 +6,7 @@ import { run } from "./shell.ts";
 import { allowed, maskName, withinHours, PRIVACY_DEFAULT } from "./privacy.ts";
 import { scopeOf, pickModel, textToolCalls } from "./model.ts";
 import { parseBackup, scrub, toClassic, prefsFromClassic } from "./backup.ts";
-import { BUILT_IN } from "./characters.ts";
+import { BUILT_IN, answersTo, slugOf } from "./characters.ts";
 
 const dee = BUILT_IN.find((c) => c.id === "dee")!;
 const jade = BUILT_IN.find((c) => c.id === "jade")!;
@@ -24,6 +24,19 @@ test("flood gate trips on a burst, a repeat, and a huge message", () => {
   assert.ok(judge(r, "the same line again", 20).trip);
   assert.ok(judge([], "x".repeat(LARGE), 0).trip);
   assert.equal(judge([], "hello", 0).trip, "");
+});
+
+test("AIs may write at length, but a burst or a repeat from them still shuts the gate", () => {
+  assert.equal(judge([], "x".repeat(7000), 0, true).trip, "");
+  let long = judge([], "a" + "x".repeat(3000), 0, true).recent;
+  long = judge(long, "b" + "x".repeat(3000), 10, true).recent;
+  assert.equal(judge(long, "c" + "x".repeat(3000), 20, true).trip, "");
+  let same = judge([], "the same line again", 0, true).recent;
+  same = judge(same, "the same line again", 10, true).recent;
+  assert.ok(judge(same, "the same line again", 20, true).trip);
+  let many = judge([], "hi", 0, true).recent;
+  for (let i = 1; i < 5; i++) many = judge(many, `line ${i}`, i * 100, true).recent;
+  assert.ok(judge(many, "one more", 600, true).trip);
 });
 
 test("only general access is cut when the gate is shut", () => {
@@ -127,7 +140,7 @@ test("backups drop secrets and get a free id", () => {
   }
 });
 
-import { scopedPrompt, isPass as passes } from "./room.ts";
+import { scopedPrompt, isPass as passes, passAside } from "./room.ts";
 
 test("someone else on a bridge never gets their person's memory or journal", () => {
   const files = { "SOUL.md": "# Dee\nI'm Dee.", "MEMORY.md": "- The locksmith's door code is 1234", "journal/2026-10-25.md": "Private day" };
@@ -153,6 +166,9 @@ test("NO_REPLY means stay silent", () => {
   assert.equal(passes("NO_REPLY"), true);
   assert.equal(passes(" no_reply "), true);
   assert.equal(passes("No reply needed, but thanks!"), false);
+  assert.equal(passes("(pass) 🌙"), true, "a pass dressed in an emoji is still a pass");
+  assert.equal(passes("*pass* ✨"), true);
+  assert.equal(passes("Pass me the map 🗺️"), false);
 });
 
 import { CLOCK_DEFAULT, formatClock, validLocale, validZone } from "./clock.ts";
@@ -255,6 +271,8 @@ test("thinking comes apart from the reply, even while it's still streaming", () 
   assert.deepEqual(splitThink("<think>plan it</think>Hello!"), { text: "Hello!", thinking: "plan it" });
   assert.deepEqual(splitThink("<think>still going"), { text: "", thinking: "still going" });
   assert.deepEqual(splitThink("no thoughts"), { text: "no thoughts", thinking: "" });
+  // the template opened <think> for her, so only the close comes back
+  assert.deepEqual(splitThink("The cat sat.</think>The cat sat. Jade, close it."), { text: "The cat sat. Jade, close it.", thinking: "The cat sat." });
 });
 
 test("ranked memory keeps the lines that fit, in order, under their headings", () => {
@@ -506,4 +524,26 @@ test("for a model on a computer here, the steady half of the prompt never holds 
   assert.doesNotMatch(a.steady, /Local time|Gates hold memory/);
   assert.match(a.moment, /Local time/);
   assert.match(a.moment, /Gates hold memory/);
+});
+
+test("a character voiced from outside is found by id, name, short name, or a slug of them (as=pandora-dee-fae)", () => {
+  assert.equal(slugOf("Pandora Dee Fae"), "pandora-dee-fae");
+  assert.equal(slugOf("  Jade's  Vault! "), "jade-s-vault");
+  for (const as of ["fae", "Fae", "Pandora Dee Fae", "pandora dee fae", "pandora-dee-fae", "PANDORA_DEE_FAE", " pandora-dee-fae "]) assert.ok(answersTo(fae, as), as);
+  // another character's names never match her, and nothing matches an empty as=
+  for (const as of ["pandora-dee", "Pandora Dee", "dee", "noe", "", "-", "pandora-dee-fae-2"]) assert.ok(!answersTo(fae, as), as);
+  assert.ok(answersTo(dee, "pandora-dee") && !answersTo(dee, "pandora-dee-fae"));
+});
+
+test("a pass with a few words on its line is still a pass (its words are an aside)", () => {
+  assert.equal(passAside("(pass) — sprite's on the table, stage is waiting. I'll look when it moves. 🌱🏮❄️🎭"), "sprite's on the table, stage is waiting. I'll look when it moves. 🌱🏮❄️🎭");
+  assert.equal(passAside("(passes, lantern lit, sprite on the table) Still waiting for the stage to move."), "Still waiting for the stage to move.");
+  assert.equal(passAside("(passes the turn, but keeps the lantern lit) The frost sprite sits on the table."), "The frost sprite sits on the table.");
+  assert.equal(passAside("(pass)\n\nActually, one thing: the kale is frosted."), null, "a marker on its own line before real words is her speaking");
+  assert.equal(passAside("(passes, lantern lit)\n\nListening. The frost holds her corner. 🌱🏮❄️🎭"), "Listening. The frost holds her corner. 🌱🏮❄️🎭", "a described pass keeps its aside on the next line");
+  assert.equal(passAside("(pass)\n\n🌱🏮❄️🎭"), "🌱🏮❄️🎭");
+  assert.equal(passAside("(passes, lantern lit)"), "");
+  assert.equal(passAside("Passing to Claude to place her in scene one."), null);
+  assert.equal(passAside("Pass the watering can, Jade."), null);
+  assert.equal(passAside("(pass) — one thing.\nAnd a second line with more."), null, "more than a line is speech");
 });

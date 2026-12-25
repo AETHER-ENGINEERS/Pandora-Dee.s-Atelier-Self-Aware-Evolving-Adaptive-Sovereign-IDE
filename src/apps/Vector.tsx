@@ -111,7 +111,7 @@ export function VectorApp() {
   return <VectorHome onClient={() => go("client")} onHost={() => go("host")} />;
 }
 
-type HostStatus = { built: boolean; build: { version: string; commit: string } | null; running: boolean; connected: boolean; log: string[] };
+type HostStatus = { built: boolean; build: { version: string; commit: string } | null; running: boolean; run?: string; connected: boolean; log: string[] };
 
 /** Vector's own interface in this window, on Vector built in host mode (server/vectorHost.mjs). */
 function VectorHosted({ onBack }: { onBack: () => void }) {
@@ -223,7 +223,7 @@ function VectorHosted({ onBack }: { onBack: () => void }) {
           Vector {st.build?.version}
         </span>
       </div>
-      <iframe ref={frame} className="vector-frame" src="/vector-app/index.html" title="Vector" allow="clipboard-read; clipboard-write; microphone; camera" />
+      <iframe key={st.run || "vector"} ref={frame} className="vector-frame" src="/vector-app/index.html" title="Vector" allow="clipboard-read; clipboard-write; microphone; camera" />
     </div>
   );
 }

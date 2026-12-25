@@ -5,10 +5,14 @@ import { useSpeech } from "../ui/common.tsx";
 import { openMenu } from "../ui/ContextMenu.tsx";
 import { characterMenu } from "../ui/menus.ts";
 import { FullAvatar } from "../ui/FullAvatar.tsx";
+import { useFigureMotion } from "../ui/figureMotion.ts";
 
 /** The animated face: anime bust with lip-sync, chibi, or the photo. */
-export function Face({ c, look, mouth, speaking }: { c: Character; look: Look; mouth: number; speaking: boolean }) {
+export function Face({ c, look: chosen, mouth, speaking }: { c: Character; look: Look; mouth: number; speaking: boolean }) {
   const avatar = useDesk((s) => s.charPrefs[c.id]?.avatar);
+  const motion = useFigureMotion(speaking, mouth);
+  // shown whole, never as a bust: talking art that is only a bust gives way to the full chibi figure (as in scenes)
+  const look: Look = chosen === "talking" && c.art.scene && !c.art.scene.full && c.art.chibi ? "chibi" : chosen;
   if (look === "avatar" && avatar)
     return (
       <div className={`portrait full-look${speaking ? " speaking" : ""}`} style={{ ["--c" as string]: c.accent }}>
@@ -30,16 +34,23 @@ export function Face({ c, look, mouth, speaking }: { c: Character; look: Look; m
       </div>
     );
   }
+  // only a cut-out figure moves (the Atelier's motion, ui/figureMotion.ts); a picture with its background stays still
   if (look === "chibi" && c.art.chibi)
     return (
       <div className={`portrait chibi${speaking ? " speaking" : ""}`} style={{ ["--c" as string]: c.accent }}>
-        <img src={c.art.chibi} alt={c.name} draggable={false} style={speaking ? { transform: `translateY(${-mouth * 2}%)` } : undefined} />
+        <div className="figure" ref={c.art.scene?.chibi ? motion.fig : undefined}>
+          <img src={c.art.scene?.chibi || c.art.chibi} alt={c.name} draggable={false} />
+        </div>
       </div>
     );
+  const cut = c.art.scene?.full ? c.art.scene : undefined;
+  const openSrc = cut ? cut.open : c.art.open;
   return (
     <div className={`portrait talking${speaking ? " speaking" : ""}`} style={{ ["--c" as string]: c.accent }}>
-      <img src={still} alt={c.name} draggable={false} />
-      {c.art.open ? <img className="open" src={c.art.open} alt="" draggable={false} style={{ opacity: speaking ? Math.min(1, mouth * 0.95) : 0 }} /> : null}
+      <div className="figure" ref={cut ? motion.fig : undefined}>
+        <img src={cut ? cut.still : still} alt={c.name} draggable={false} />
+        {openSrc ? <img className="open" ref={motion.open} src={openSrc} alt="" draggable={false} style={{ opacity: 0 }} /> : null}
+      </div>
     </div>
   );
 }

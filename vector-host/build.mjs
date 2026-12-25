@@ -105,6 +105,16 @@ else {
   fs.writeFileSync(libPath, lib);
   console.log("Added host mode to src-tauri/src/lib.rs.");
 }
+// The bridge reads a video in parts for the desktop, so it has to see which part it got
+const schemePath = path.join(vector, "src-tauri", "src", "media_scheme.rs");
+if (fs.existsSync(schemePath)) {
+  const scheme = fs.readFileSync(schemePath, "utf8");
+  const find = '.header(header::ACCEPT_RANGES, "bytes")';
+  if (!scheme.includes("ACCESS_CONTROL_EXPOSE_HEADERS")) {
+    if (scheme.split(find).length !== 2) fail(`media_scheme.rs: expected "${find}" once. Vector has changed here; vector-host/build.mjs needs updating.`);
+    fs.writeFileSync(schemePath, scheme.replace(find, `${find}.header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "content-range") ${MARK}`));
+  }
+}
 // Every lookup of Vector's app-data folder goes through host mode's (pda_host::PdaAppData), so in host mode
 // all of Vector finds its accounts in the desktop's data folder (links to another drive don't work for this on
 // every Windows PC). Outside host mode it's the same folder as before.

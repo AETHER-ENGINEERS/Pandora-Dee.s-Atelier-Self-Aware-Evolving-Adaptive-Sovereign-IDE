@@ -2,7 +2,8 @@ import { toCss, viewH, viewW } from "../lib/zoom.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GripVertical, Menu, MonitorPlay, Trees } from "lucide-react";
 import { APPS, desk, inToddler, useDesk, type AppId, type DockPrefs } from "../lib/store.ts";
-import { ICONS, openSettings } from "./desktopApi.tsx";
+import { AppIcon } from "./AppIcon.tsx";
+import { openSettings } from "./desktopApi.tsx";
 import { openMenu, type MenuItem } from "./ContextMenu.tsx";
 
 type Edge = DockPrefs["edge"];
@@ -142,7 +143,7 @@ export function Dock({ front, phone, menus }: { front?: AppId; phone?: boolean; 
         data-tip-up={upTips ? "" : undefined}
         aria-label={labelOf(id)}
       >
-        {id === "hangout" ? <Trees size={icon} /> : id === "classic" ? <MonitorPlay size={icon} /> : ICONS[app] ? ICONS[app](icon) : null}
+        <AppIcon id={id} size={icon} art={d.size * 1.12} line={id === "hangout" ? <Trees size={icon} /> : id === "classic" ? <MonitorPlay size={icon} /> : undefined} />
         {d.labels ? <span className="dock-label">{labelOf(id)}</span> : null}
       </button>
     );
@@ -199,6 +200,7 @@ function dockMenu(conceal: () => void): MenuItem[] {
     { sep: true },
     ...(d.edge === "float" ? [] : [{ label: "Hide until needed", checked: d.autoHide, run: () => set({ autoHide: !d.autoHide }) } as MenuItem]),
     { label: "Show names", checked: d.labels, run: () => set({ labels: !d.labels }) },
+    { label: "Painted icons", checked: d.painted !== false, run: () => set({ painted: d.painted === false }) },
     { sep: true },
     { label: "Customize the dock…", run: () => openSettings("dock") },
     { label: "Settings…", run: () => openSettings() },

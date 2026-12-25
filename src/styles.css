@@ -161,12 +161,15 @@ button.tag-sensitive.link:hover { background: color-mix(in srgb, var(--warn) 14%
   box-shadow: 0 12px 40px rgba(0, 0, 0, .5);
 }
 .dock button {
-  position: relative; width: 46px; height: 46px; flex: none; border-radius: 12px; border: 1px solid transparent;
+  position: relative; width: 46px; height: 46px; padding: 0; flex: none; border-radius: 12px; border: 1px solid transparent;
   background: rgba(255, 255, 255, .04); color: var(--text); display: grid; place-items: center; transition: transform .12s, background .12s;
 }
 .dock button:hover { transform: translateY(-3px); background: var(--raise-2); border-color: var(--line-strong); }
 .dock button.running::before { content: ""; position: absolute; bottom: 2px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); }
 .dock button.front { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+/* painted icons sit on near-black, which the desktop sees through; the picture is larger than its place by its soft edge */
+.app-art { position: relative; display: block; flex: none; mix-blend-mode: screen; pointer-events: none; }
+.app-art img { position: absolute; left: -16.7%; top: -16.7%; width: 133.4%; height: 133.4%; max-width: none; -webkit-mask: radial-gradient(circle closest-side, #000 74%, transparent 100%); mask: radial-gradient(circle closest-side, #000 74%, transparent 100%); }
 .dock .gap { width: 1px; background: var(--line); margin: 6px 3px; flex: none; }
 
 /* ---------- windows ---------- */
@@ -299,10 +302,9 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .main-tile { position: relative; min-height: 0; display: grid; place-items: center; overflow: hidden; cursor: pointer; }
 .portrait { position: relative; height: 100%; width: 100%; overflow: hidden; }
 .portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center top; user-select: none; -webkit-user-drag: none; }
-.portrait.talking img, .portrait.chibi img { animation: breathe 5.5s ease-in-out infinite; transform-origin: 50% 90%; }
-.portrait.photo img { object-fit: cover; object-position: center 25%; }
-@keyframes breathe { 50% { transform: translateY(-0.6%) scale(1.008); } }
-.portrait .open { transition: opacity 60ms linear; }
+/* the figure (a cut-out) moves as in the Atelier, from its bottom centre: ui/figureMotion.ts */
+.portrait .figure, .sprite-body .figure { position: absolute; inset: 0; transform-origin: 50% 100%; will-change: transform; }
+.portrait.photo img { object-fit: cover; object-position: center top; }
 .portrait.speaking { filter: drop-shadow(0 0 18px color-mix(in srgb, var(--c) 45%, transparent)); }
 .portrait.initials { display: grid; place-items: center; font-family: var(--display); font-size: 3em; color: var(--c); }
 .name-tag { position: absolute; left: 10px; bottom: 10px; padding: 3px 10px; border-radius: 8px; background: rgba(0, 0, 0, .6); font-weight: 600; display: flex; gap: 6px; align-items: center; }
@@ -318,8 +320,8 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .cast-card { position: relative; border-radius: 12px; border: 1px solid var(--line); background: var(--raise); overflow: hidden; display: flex; flex-direction: column; cursor: pointer; text-align: left; padding: 0; }
 .cast-card:hover { border-color: var(--c); }
 .cast-card.in { border-color: color-mix(in srgb, var(--c) 70%, transparent); }
-.cast-card .pic { height: 120px; background: #0a0810; position: relative; overflow: hidden; }
-.cast-card .pic img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+.cast-card .pic { aspect-ratio: 1 / 1; background: #0a0810; position: relative; overflow: hidden; }
+.cast-card .pic img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
 .cast-card .meta { padding: 8px 10px 10px; display: grid; gap: 3px; }
 .cast-card .meta b { color: var(--c); font-family: var(--display); font-size: 1.05em; }
 .cast-card .badge { position: absolute; top: 6px; right: 6px; }
@@ -327,7 +329,9 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .traits span { font-size: .75em; padding: 1px 7px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--c, var(--accent)) 45%, transparent); color: color-mix(in srgb, var(--c, var(--accent)) 85%, white); }
 .profile { display: grid; grid-template-columns: 160px 1fr; gap: 16px; padding: 14px; }
 .profile .pic { border-radius: 12px; overflow: hidden; height: 220px; background: #0a0810; }
-.profile .pic img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+.profile .pic img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+/* a figure (a cut-out) stands whole in the frame; a picture with its background fills it */
+.profile .pic .figure img { object-fit: contain; object-position: center bottom; }
 .cast-narrow .cast-list { grid-template-columns: 1fr; }
 .cast-narrow .cast-card { flex-direction: row; align-items: center; }
 .cast-narrow .cast-card .pic { width: 54px; height: 54px; flex: none; border-radius: 10px; margin: 6px; }
@@ -452,7 +456,6 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .sprite-body img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: bottom; pointer-events: none; -webkit-user-drag: none; }
 .avatar-sprite.framed .sprite-body img { object-fit: cover; border-radius: 18px; border: 2px solid var(--c); height: 70%; top: auto; }
 .avatar-sprite.speaking.framed .sprite-body img { box-shadow: 0 0 22px var(--c); }
-.sprite-body > img:first-child { animation: breathe 5.5s ease-in-out infinite; transform-origin: 50% 100%; }
 .avatar-sprite.speaking .sprite-body { filter: drop-shadow(0 0 16px color-mix(in srgb, var(--c) 55%, transparent)); }
 .avatar-sprite.focus .sprite-name { background: color-mix(in srgb, var(--c) 45%, rgba(0, 0, 0, .7)); }
 .avatar-sprite:focus-visible .sprite-name { outline: 2px solid var(--c); }

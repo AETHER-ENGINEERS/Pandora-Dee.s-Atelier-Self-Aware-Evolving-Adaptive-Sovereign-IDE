@@ -46,6 +46,7 @@ import { RoomApp } from "../apps/Room.tsx";
 import { PresenceApp } from "../apps/Presence.tsx";
 import { CastApp } from "../apps/Cast.tsx";
 import { FilesApp } from "../apps/Files.tsx";
+import { MapApp } from "../apps/Map.tsx";
 import { NotesApp } from "../apps/Notes.tsx";
 import { MusicApp } from "../apps/Music.tsx";
 import { TheaterApp } from "../apps/Theater.tsx";
@@ -71,13 +72,16 @@ import { CreateApp } from "../apps/Create.tsx";
 import { BrowserApp } from "../apps/Browser.tsx";
 import { VectorApp } from "../apps/Vector.tsx";
 import { ExplorerApp, PickerHost } from "../apps/Explorer.tsx";
-import { ICONS, loadBackupFile, openSettings, useWide } from "./desktopApi.tsx";
+import { AppIcon } from "./AppIcon.tsx";
+import { loadBackupFile, openSettings, useWide } from "./desktopApi.tsx";
 import { copyText } from "../lib/clipboard.ts";
+import { DeskSounds } from "./DeskSounds.tsx";
 
 
 const BODIES: Record<AppId, () => ReactNode> = {
   room: () => <RoomApp />,
   presence: () => <PresenceApp />,
+  map: () => <MapApp />,
   cast: () => <CastApp />,
   files: () => <FilesApp />,
   explorer: () => <ExplorerApp />,
@@ -109,6 +113,38 @@ export function Desktop() {
   const width = useWide();
   const phone = width < 760;
   const [drop, setDrop] = useState(false);
+  // the "drop a backup" hint only lasts while a file is really being dragged over this page: a drag carries on firing
+  // dragover, so a quiet half second, the drag ending anywhere, the tab going to the background, a click or Escape
+  // all put it away (a drag that wandered on to another tab used to leave it up, with nothing to close it)
+  const dragSeen = useRef(0);
+  useEffect(() => {
+    if (!drop) return;
+    const off = () => setDrop(false);
+    const tick = window.setInterval(() => Date.now() - dragSeen.current > 500 && off(), 250);
+    const hidden = () => document.hidden && off();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && off();
+    const evs: [string, EventListener][] = [["drop", off], ["dragend", off], ["blur", off], ["pointerdown", off], ["keydown", key as EventListener]];
+    for (const [n, f] of evs) window.addEventListener(n, f, true);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.clearInterval(tick);
+      for (const [n, f] of evs) window.removeEventListener(n, f, true);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [drop]);
+  // a drag that left for another window never says so: the pointer moving again, or Escape, means it's over
+  useEffect(() => {
+    if (!drop) return;
+    const over = (e: Event) => {
+      if (!(e instanceof KeyboardEvent) || e.key === "Escape") setDrop(false);
+    };
+    window.addEventListener("pointermove", over);
+    window.addEventListener("keydown", over);
+    return () => {
+      window.removeEventListener("pointermove", over);
+      window.removeEventListener("keydown", over);
+    };
+  }, [drop]);
   const fileRef = useRef<HTMLInputElement>(null);
   useSensors();
 
@@ -232,6 +268,7 @@ export function Desktop() {
       onDragOver={(e) => {
         if ([...e.dataTransfer.types].includes("Files")) {
           e.preventDefault();
+          dragSeen.current = Date.now();
           setDrop(true);
         }
       }}
@@ -255,6 +292,7 @@ export function Desktop() {
       ) : null}
       {!s.hangout && s.hang.onDesktop ? <Stage /> : null}
       {s.menuBar && !phone && s.bar.autoHide ? <div className={`bar-reveal ${s.bar.edge}`} aria-hidden /> : null}
+      <DeskSounds />
       {s.menuBar && !phone ? <MenuBar onLoad={() => fileRef.current?.click()} /> : null}
       <div
         className="workspace"
@@ -268,7 +306,7 @@ export function Desktop() {
             key={a.id}
             id={a.id}
             title={a.id === "games" && s.game ? s.game.title : a.title}
-            icon={<span className="faint">{ICONS[a.id](15)}</span>}
+            icon={<span className="faint"><AppIcon id={a.id} size={15} art={26} /></span>}
             front={front === a.id}
             extra={a.id === "games" && s.game ? <GameBar /> : undefined}
             lead={a.id === "games" && s.game ? <GameBack /> : undefined}

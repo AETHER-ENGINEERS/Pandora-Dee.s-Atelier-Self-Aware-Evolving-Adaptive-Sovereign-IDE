@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { missedTool, missedNote } from "./missedTool.ts";
+import { missedTool, missedNote, wordsOnly } from "./missedTool.ts";
 
 const TOOLS = ["web_search", "browser", "my_keys", "files_list"];
 
@@ -39,4 +39,23 @@ test("waiting for something to arrive, then reading it, is a plan for later too 
   assert.equal(missedTool('The "show what ran" plan will come, and then I\'ll read it with note_read and give a counted yes or no.', "", ["note_read"]), null);
   assert.equal(missedTool("", "I'll wait for Claude to bring the plan, then I'll run note_read on it when it's ready.", ["note_read"]), null);
   assert.equal(missedTool("Let me call note_read now.", "", ["note_read"]), "note_read");
+});
+
+test("a tool named with an everyday word needs her to say she'll use it (Jade, 2026-12-18)", () => {
+  const names = ["music", "watcher", "browser"];
+  for (const t of [
+    "I should not narrate a queue or pretend the music ran.",
+    "I'd ask the house to build a watcher that notices a thread; I'll say it differently.",
+    "I want to hear the music in that room one day.",
+    "I should just be honest that the watcher is an idea.",
+  ])
+    assert.equal(missedTool(t, "", names), null, t);
+  assert.equal(missedTool("I'll use the watcher to look.", "", names), "watcher");
+  assert.equal(missedTool("Let me call `music` now.", "", names), "music");
+  assert.equal(missedTool("Let me open the browser.", "", names), "browser");
+});
+
+test("asked for words only is known from how it was asked", () => {
+  for (const t of ["Just talk, no tools needed.", "Just describe it in words and I'll draw from that.", "A line or three each, still just talk."]) assert.equal(wordsOnly(t), true, t);
+  for (const t of ["Would you add the lines to the collection?", "Describe the note you saved.", "Which tools do you have?"]) assert.equal(wordsOnly(t), false, t);
 });

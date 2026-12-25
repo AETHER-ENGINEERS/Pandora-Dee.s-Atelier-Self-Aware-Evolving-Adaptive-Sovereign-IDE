@@ -85,26 +85,111 @@ export const MUSIC_TOOL: Tool = {
   },
 };
 
+/** A tool's `settings`: the engine's own settings, as an object or its JSON. Anything else is ignored. */
+export function settingsArg(v: unknown): Record<string, unknown> | undefined {
+  let o = v;
+  if (typeof o === "string" && o.trim()) {
+    try {
+      o = JSON.parse(o);
+    } catch {
+      return undefined;
+    }
+  }
+  return o && typeof o === "object" && !Array.isArray(o) && Object.keys(o).length ? (o as Record<string, unknown>) : undefined;
+}
+
+const SETTINGS_HELP = "Any of the engine's own settings for this one, by the names its API uses, as an object, e.g. {\"guidance_scale\": 3, \"steps\": 26}. engine_settings lists them with their values now. Optional";
+
 const SIZES: Record<string, [number, number]> = { square: [1024, 1024], portrait: [832, 1216], landscape: [1216, 832], wide: [1344, 768] };
 
 export const MAKE_PICTURE: Tool = {
   name: "make_picture",
   description:
-    "Make a picture with the desktop's picture engine. Describe it fully (subject, setting, light, style). It's saved in the vault; show it in your reply with the Markdown the result gives you. Only when {{PERSON_NAME}} asks, or clearly would like one.",
+    "Make a picture with the desktop's picture engine. Describe it fully, in sentences: the subject first, then the setting, the light and where it comes from, the framing, the materials and colours. Describe the shape of what you want, not only its name (a hare: lean, long hind legs, very long black-tipped ears), or the engine may draw a lookalike. A picture takes time: anywhere from 2 to 10 minutes, usually within 5, longer when others are waiting in the engine's queue. A good sanity check: let what you've asked for finish arriving before asking for more, and when about 10 minutes pass with nothing new, look at them all together. It's saved in the vault; show it in your reply with the Markdown the result gives you. When {{PERSON_NAME}} asks, or when you have something you'd like to show.",
   parameters: obj(
     {
-      prompt: { type: "string", description: "What the picture shows, in detail" },
+      prompt: { type: "string", description: "What the picture shows, in detail. Only what's there: words like \"no snow\" here make the engine draw snow, so things to keep out go in leave_out" },
       size: { type: "string", description: "square, portrait, landscape or wide (default square)" },
-      leave_out: { type: "string", description: "Things to keep out of it (optional)" },
+      leave_out: { type: "string", description: "Things to keep out of it, as plain words without \"no\" (snow, ground, cast shadows, text): the engine gets them separately, as its negative prompt (optional)" },
       inspiration: { type: "string", description: "A sentence or two, in your own voice, on what inspired this picture. It goes in the Workshop log for everyone to read." },
       album: { type: "string", description: "An album to keep it in, up to three levels like Harbor manga/Chapter 01 (optional)" },
+      settings: { type: "object", description: SETTINGS_HELP },
     },
     ["prompt"],
   ),
-  run: async (charId, a) => {
+  run: async (charId, a, ctx) => {
     const made = await pictureFor(charId, a);
     if (typeof made === "string") return made;
-    return `Saved ${made.path}. To show it: ![${str(a.prompt).slice(0, 60).replace(/[[\]]/g, "")}](${made.url})`;
+    ctx.seen = await pictureToSee(made.path);
+    ctx.seenAs = ctx.seen ? "The picture you made" : undefined;
+    return `Saved ${made.path}.${ctx.seen ? " It comes next, for you to look at." : " It couldn't be read back, so you haven't seen it."} To show it: ![${str(a.prompt).slice(0, 60).replace(/[[\]]/g, "")}](${made.url})`;
+  },
+};
+
+/** A picture in the vault, small enough for a model to look at. Undefined when it can't be read. */
+async function pictureToSee(path: string): Promise<{ data: string; mime: string }[] | undefined> {
+  try {
+    const r = await fetch(`/api/vault/file?path=${encodeURIComponent(path)}`);
+    if (!r.ok) return undefined;
+    const bmp = await createImageBitmap(await r.blob());
+    const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k);
+    c.height = Math.round(bmp.height * k);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    return [{ data: c.toDataURL("image/jpeg", 0.85).split(",")[1], mime: "image/jpeg" }];
+  } catch {
+    return undefined;
+  }
+}
+
+export const LOOK_AT_PICTURE: Tool = {
+  name: "look_at_picture",
+  description: "Look at a picture saved in the vault: one you made, or any other, by its path.",
+  parameters: obj({ path: { type: "string", description: "Its path in the vault, such as Pictures/made/harbour.png" } }, ["path"]),
+  run: async (_id, a, ctx) => {
+    const path = str(a.path).replace(/^\/+/, "");
+    const seen = await pictureToSee(path);
+    if (!seen) return `There's no picture to look at: ${path}.`;
+    ctx.seen = seen;
+    ctx.seenAs = `The picture ${path}`;
+    return `${path} comes next.`;
+  },
+};
+
+export const CUT_OUT_PICTURE: Tool = {
+  name: "cut_out_picture",
+  description:
+    "Cut the subject out of a picture in the vault whose background is plain (a figure on flat black, a plant on a plain dark colour): the background becomes see-through, so the subject can stand on a scene, a game board or a map. Saved beside it as a PNG. Same-coloured parts inside the subject (a white flower, dark hair) are kept. When you make a picture to cut out, ask for a plain black or dark background: on white, the picture model washes pale and light subjects out (a frost fairy on white lost her face; on black she kept it).",
+  parameters: obj(
+    {
+      path: { type: "string", description: "The picture's path in the vault, such as Pictures/made/basil.png" },
+      tolerance: { type: "number", description: "How close to the background's colour a pixel must be to go (default 34; raise it for a mottled background)" },
+      save_as: { type: "string", description: "Where to save the cut-out (default: beside it, named '… cut out.png')" },
+    },
+    ["path"],
+  ),
+  run: async (_id, a) => {
+    const path = str(a.path).replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!/\.(png|jpe?g|webp)$/i.test(path)) return "Give a picture's path in the vault (png, jpg or webp).";
+    const r = await fetch(`/api/vault/file?path=${encodeURIComponent(path)}`).catch(() => null);
+    if (!r?.ok) return `There's no picture at ${path}.`;
+    const { cutOut } = await import("../cutout.ts");
+    const img = await createImageBitmap(await r.blob());
+    const canvas = new OffscreenCanvas(img.width, img.height);
+    const g = canvas.getContext("2d");
+    if (!g) return "This page can't draw pictures.";
+    g.drawImage(img, 0, 0);
+    const data = g.getImageData(0, 0, img.width, img.height);
+    const cleared = cutOut(data.data, img.width, img.height, { tolerance: Number(a.tolerance) || undefined });
+    g.putImageData(data, 0, 0);
+    const share = cleared / (img.width * img.height);
+    if (share < 0.05) return `Hardly any background came away (${Math.round(share * 100)}%): ${path} may not have a plain background, or try a higher tolerance.`;
+    const out = str(a.save_as).replace(/\\/g, "/").replace(/^\/+/, "") || path.replace(/\.[^.]+$/, "") + " cut out.png";
+    const saved = await fetch(`/api/vault/file?path=${encodeURIComponent(out)}`, { method: "PUT", body: await canvas.convertToBlob({ type: "image/png" }) });
+    if (!saved.ok) return `The cut-out couldn't be saved to ${out}.`;
+    return `Cut out: ${Math.round(share * 100)}% of ${path} was background and is now see-through. Saved as ${out}.`;
   },
 };
 
@@ -120,11 +205,34 @@ export async function pictureFor(charId: string, a: Record<string, unknown>): Pr
   const brief = str(a.prompt).slice(0, 140);
   void workshopNote(workshopLine(name, `is making a picture on ${engine.name}: ${brief}`, str(a.inspiration)));
   const [w, h] = SIZES[str(a.size).toLowerCase()] ?? SIZES.square;
-  const pics = await media.makePictures(engine, { prompt: str(a.prompt), negative: str(a.leave_out), width: w, height: h, count: 1, who: name }, () => undefined);
+  const pics = await media.makePictures(engine, { prompt: str(a.prompt), negative: str(a.leave_out), width: w, height: h, count: 1, who: name, settings: settingsArg(a.settings) }, () => undefined);
   const [path] = await media.savePictures(pics, str(a.prompt), str(a.album) || undefined);
   void workshopNote(`✅ ${name}'s picture is saved: ${path}`);
   return { path, url: `/api/vault/raw/${path.split("/").map(encodeURIComponent).join("/")}`, engine: engine.name };
 }
+
+export const ENGINE_SETTINGS: Tool = {
+  name: "engine_settings",
+  description:
+    "The picture or song engine's own settings: what it reports now (Draw Things: its whole configuration, such as guidance_scale, steps, sampler, shift, seed_mode, sharpness), and the ones saved to go with every request here. Any of them can be changed for one picture or song with make_picture's or make_song's settings.",
+  parameters: obj({ engine: { type: "string", description: "picture or song (default picture)" } }),
+  run: async (_id, a) => {
+    const song = /song|music/i.test(str(a.engine));
+    const e = song ? desk().media.songs.find((x) => x.enabled) : desk().media.images.find((x) => x.enabled);
+    if (!e) return `No ${song ? "song" : "picture"} engine is set up.`;
+    const { engineSettings } = await import("../media.ts");
+    const now = await engineSettings(e).catch(() => null);
+    const saved = e.settings && Object.keys(e.settings).length ? JSON.stringify(e.settings) : "none";
+    const steps = "steps" in e && (e as { steps?: number }).steps ? `\nSteps here: ${(e as { steps?: number }).steps}.` : "";
+    const listed = now
+      ? Object.entries(now)
+          .filter(([, v]) => v === null || typeof v !== "object" || (Array.isArray(v) && v.length < 6))
+          .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+          .join("\n")
+      : `${e.name} doesn't list its settings; its own documentation names them.`;
+    return `${e.name} (${e.kind}).${steps}\nSaved here, sent with every request: ${saved}.\nWhat it reports now:\n${listed}`;
+  },
+};
 
 export const MAKE_SONG: Tool = {
   name: "make_song",
@@ -137,6 +245,7 @@ export const MAKE_SONG: Tool = {
       lyrics: { type: "string", description: "Lyrics with section tags; leave empty for an instrumental" },
       seconds: { type: "number", description: "Length in seconds (30-360; left out, it fits the lyrics, at least 240)" },
       inspiration: { type: "string", description: "A sentence or two, in your own voice, on what inspired this song. It goes in the Workshop log for everyone to read." },
+      settings: { type: "object", description: SETTINGS_HELP },
     },
     ["title", "style"],
   ),
@@ -155,7 +264,7 @@ export const MAKE_SONG: Tool = {
     const full = withArtist(name, title);
     const why = str(a.inspiration);
     const length = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-    const ahead = startSong(engine, { title: full, style: str(a.style), lyrics, instrumental: !lyrics.trim(), seconds }, (song, error) => {
+    const ahead = startSong(engine, { title: full, style: str(a.style), lyrics, instrumental: !lyrics.trim(), seconds, settings: settingsArg(a.settings) }, (song, error) => {
       desk().post({ kind: "notice", who: "desk", name: "Desk", text: song ? `${name}'s song “${song.title}” is ready in Music.` : `${name}'s song “${full}” didn't work out: ${error}`, source: "desk", quiet: !song });
       void workshopNote(song ? `✅ “${song.title}” is ready in Music.` : `⚠️ “${full}” didn't work out: ${error}`);
     });

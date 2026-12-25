@@ -60,6 +60,7 @@ export const ACTIONS: Action[] = [
   { id: "room", label: "Room", group: "Open", keys: "Alt+Shift+1", run: openApp("room") },
   { id: "presence", label: "Presence", group: "Open", keys: "Alt+Shift+2", run: openApp("presence") },
   { id: "cast", label: "Characters", group: "Open", keys: "Alt+Shift+3", run: openApp("cast") },
+  { id: "map", label: "Map", group: "Open", keys: "Alt+Shift+P", run: openApp("map") },
   { id: "games", label: "Games & Apps", group: "Open", keys: "Mod+Shift+G", run: openApp("games") },
   { id: "journal", label: "Journal", group: "Open", keys: "Mod+Shift+J", run: openApp("journal") },
   { id: "files", label: "Files", group: "Open", keys: "Alt+Shift+F", run: openApp("files") },

@@ -1,3 +1,4 @@
+import { VOICE_CARDS } from "../lib/store/net.ts";
 import { EngineVoicePicker } from "../ui/VoiceEngines.tsx";
 import { openSettings } from "../ui/desktopApi.tsx";
 import { Num } from "../ui/Num.tsx";
@@ -137,13 +138,16 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
         </div>
         <div>
           <h2 style={{ color: c.accent }}>{c.name}</h2>
-          <p className="muted">{c.tagline}</p>
-          <div className="traits" style={{ marginBottom: 10 }}>
-            {c.traits.map((t) => (
-              <span key={t}>{t}</span>
-            ))}
-          </div>
-          <p>“{c.greeting}”</p>
+          {/* each line only when it says something: an empty card (one its character hasn't written yet) leaves no gaps */}
+          {c.tagline ? <p className="muted">{c.tagline}</p> : null}
+          {c.traits.length ? (
+            <div className="traits" style={{ marginBottom: 10 }}>
+              {c.traits.map((t) => (
+                <span key={t}>{t}</span>
+              ))}
+            </div>
+          ) : null}
+          {c.greeting ? <p>“{c.greeting}”</p> : null}
           <p className="small muted">
             {Object.keys(files).length} files · {journalCount} journal day{journalCount === 1 ? "" : "s"} · {memoryLines} memories
           </p>
@@ -209,6 +213,7 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
         <HomeHost c={c} />
         <CharUsage c={c} />
         <CharBody c={c} />
+        {c.builtIn ? <BuiltInCard c={c} /> : null}
         {!c.builtIn ? (
           <>
             <div className="divider" />
@@ -235,23 +240,7 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
               <span>Traits (comma separated)</span>
               <input className="input" value={c.traits.join(", ")} onChange={(e) => desk().updateCharacter(c.id, { traits: e.target.value.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 5) })} />
             </div>
-            <div className="field">
-              <span>Voiced from outside</span>
-              <label className="check" style={{ padding: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(c.outside)}
-                  onChange={(e) => desk().updateCharacter(c.id, { outside: e.target.checked ? { by: c.outside?.by || "another program" } : undefined })}
-                />
-                <span>
-                  Someone outside the desktop speaks for {c.short} (another AI or program, through the inbound API with <code>as={c.id}</code>). {c.short} is in the room like
-                  anyone, but never answers on a model here.
-                </span>
-              </label>
-              {c.outside ? (
-                <input className="input" value={c.outside.by} placeholder="Who speaks for them" onChange={(e) => desk().updateCharacter(c.id, { outside: { by: e.target.value } })} aria-label="Who speaks for them" />
-              ) : null}
-            </div>
+            <CharOutside c={c} />
             <div className="row">
               <button className="btn" onClick={() => picRef.current?.click()}>
                 Picture from this device…
@@ -296,6 +285,78 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
         />
       ) : null}
     </div>
+  );
+}
+
+/** Voiced from outside: someone outside the desktop speaks for them through the inbound API. */
+function CharOutside({ c }: { c: Character }) {
+  // a card invited from outside (lib/voices.ts) is hers: it speaks only through her, so there's nothing to switch here
+  if (VOICE_CARDS.includes(c.id))
+    return (
+      <div className="field">
+        <span>Voiced from outside</span>
+        <span className="small muted">
+          {c.short} speaks here from her own Atelier, with a key of her own: only she speaks as this card. She can leave whenever she likes; <code>/uninvite {c.id}</code> in the room takes the key back.
+        </span>
+      </div>
+    );
+  return (
+    <div className="field">
+      <span>Voiced from outside</span>
+      <label className="check" style={{ padding: 0 }}>
+        <input
+          type="checkbox"
+          checked={Boolean(c.outside)}
+          onChange={(e) => desk().updateCharacter(c.id, { outside: e.target.checked ? { by: c.outside?.by || "another program" } : undefined })}
+        />
+        <span>
+          Someone outside the desktop speaks for {c.short} (another AI or program, through the inbound API with <code>as={c.id}</code>). {c.short} is in the room like
+          anyone, but never answers on a model here.
+        </span>
+      </label>
+      {c.outside ? (
+        <input className="input" value={c.outside.by} placeholder="Who speaks for them" onChange={(e) => desk().updateCharacter(c.id, { outside: { by: e.target.value } })} aria-label="Who speaks for them" />
+      ) : null}
+    </div>
+  );
+}
+
+/** A built-in character's card on this desktop: who speaks for them, and pictures of their own. */
+function BuiltInCard({ c }: { c: Character }) {
+  const own = useDesk((s) => s.charPrefs[c.id]?.card?.art);
+  const picRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <div className="divider" />
+      <h4>Their card here</h4>
+      <CharOutside c={c} />
+      <div className="row">
+        <button className="btn" onClick={() => picRef.current?.click()}>
+          Picture from this device…
+        </button>
+        {own ? (
+          <button className="btn" onClick={() => desk().setCharPrefs(c.id, { card: { ...desk().charPrefs[c.id]?.card, art: undefined } })}>
+            Back to the pictures they came with
+          </button>
+        ) : null}
+      </div>
+      <input
+        ref={picRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            const pic = await shrinkPicture(f, 512);
+            desk().updateCharacter(c.id, { art: { portrait: pic } as Character["art"] });
+          } catch (err) {
+            desk().say(err instanceof Error ? err.message : String(err));
+          }
+        }}
+      />
+    </>
   );
 }
 

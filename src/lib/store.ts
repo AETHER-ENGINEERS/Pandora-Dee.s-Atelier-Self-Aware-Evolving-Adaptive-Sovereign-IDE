@@ -38,6 +38,9 @@ export * from "./store/desktop.ts";
 export * from "./store/bridges.ts";
 export * from "./store/cats.ts";
 export * from "./store/net.ts";
+import { VOICE_CARDS } from "./store/net.ts";
+// allCharacters() keeps its last answer while charPrefs, the invited voices and the custom cast are unchanged
+let charCache: { prefs: unknown; voices: unknown; custom: unknown; list: Character[] } | null = null;
 export * from "./store/chat.ts";
 export * from "./store/notes.ts";
 export * from "./store/state.ts";
@@ -86,7 +89,7 @@ type Actions = {
 
   role: () => Role;
   /** Weigh incoming text with the flood gate. Returns a reason when it was blocked or tripped. */
-  weigh: (text: string, source: Source, role: Role) => string;
+  weigh: (text: string, source: Source, role: Role, ai?: boolean) => string;
   reopenGate: () => void;
   /** Back to the account list. The adult shelf locks too. */
   lock: (forget?: boolean) => void;
@@ -225,7 +228,28 @@ export const useDesk = create<Store>()(
         }),
       resetLayout: () => set({ wins: defaultWins() }),
 
-      allCharacters: () => [...BUILT_IN, ...get().custom],
+      // a built-in character wears their card as this desktop has it (CharPrefs.card): voiced from outside, own pictures
+      allCharacters: () => {
+        const prefs = get().charPrefs;
+        // the same list (the same objects) until what it's made from changes: selectors like useDesk((d) =>
+        // d.character(id)) compare by identity, and a fresh object on every call loops them forever (the Map did)
+        const voicesNow = get().api.voices, customNow = get().custom;
+        if (charCache && charCache.prefs === prefs && charCache.voices === voicesNow && charCache.custom === customNow) return charCache.list;
+        const built = BUILT_IN.map((c) => {
+          const k = prefs[c.id]?.card;
+          if (!k) return c;
+          const words = Object.fromEntries((["short", "tagline", "traits", "greeting"] as const).filter((f) => k[f] !== undefined).map((f) => [f, k[f]]));
+          return { ...c, ...words, ...(k.outside ? { outside: k.outside } : {}), ...(k.art ? { art: { portrait: "", ...k.art, background: k.art.background ?? c.art.background } } : {}) };
+        });
+        // a card that belongs to someone who lives elsewhere shows only once she's invited, and then only she speaks as it
+        const voices = get().api.voices ?? {};
+        const shown = built
+          .filter((c) => !VOICE_CARDS.includes(c.id) || voices[c.id])
+          .map((c) => (VOICE_CARDS.includes(c.id) ? { ...c, outside: { by: c.outside?.by && c.outside.by !== "another program" ? c.outside.by : "her own Atelier" } } : c));
+        const list = [...shown, ...customNow];
+        charCache = { prefs, voices: voicesNow, custom: customNow, list };
+        return list;
+      },
       character: (id) => get().allCharacters().find((c) => c.id === (id === "babalon-adult" ? "babalon" : id)),
       visibleCharacters: () => get().allCharacters().filter((c) => c.shelf !== "adult" || get().adultOpen),
       roomCharacters: () => {
@@ -261,7 +285,18 @@ export const useDesk = create<Store>()(
           custom: [...s.custom.filter((x) => x.id !== c.id), { ...c, builtIn: false }],
           files: { ...s.files, [c.id]: { ...c.files, ...(s.files[c.id] ?? {}) } },
         })),
-      updateCharacter: (id, patch) => set((s) => ({ custom: s.custom.map((c) => (c.id === id ? { ...c, ...patch } : c)) })),
+      updateCharacter: (id, patch) => {
+        // a built-in character's card: who speaks for them and their pictures go in their own settings
+        if (BUILT_IN.some((b) => b.id === id)) {
+          const card = { ...get().charPrefs[id]?.card };
+          if ("outside" in patch) card.outside = patch.outside;
+          if (patch.art) card.art = { ...card.art, ...patch.art };
+          for (const f of ["short", "tagline", "traits", "greeting"] as const) if (f in patch) (card as Record<string, unknown>)[f] = patch[f];
+          get().setCharPrefs(id, { card });
+          return;
+        }
+        set((s) => ({ custom: s.custom.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+      },
       removeCharacter: (id) =>
         set((s) => {
           const files = { ...s.files };
@@ -315,7 +350,7 @@ export const useDesk = create<Store>()(
         if (!s.accounts.length) return "keyholder";
         return s.accounts.find((a) => a.name === s.session)?.role ?? "general";
       },
-      weigh: (text, source, role) => {
+      weigh: (text, source, role, ai) => {
         const s = get();
         if (role !== "keyholder" && !s.wake[source].includes(role)) return "Your account can't wake the characters from here. An account with full access can change that in Sentry.";
         if (s.flood.shut) {
@@ -323,7 +358,7 @@ export const useDesk = create<Store>()(
           return "The flood gate is shut, so the characters aren't reading or acting. An account with full access can reopen it in Sentry.";
         }
         if (!s.flood.armed) return "";
-        const j = judge(s.flood.recent, text, now());
+        const j = judge(s.flood.recent, text, now(), ai);
         if (j.trip) {
           set({ flood: { ...s.flood, shut: true, reason: j.trip, at: now(), recent: [] } });
           s.log(`Flood gate shut: ${j.trip}`);

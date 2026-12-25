@@ -3,7 +3,7 @@ import { MediaShareSettings } from "./MediaShareSettings.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { Plus, Trash2 } from "lucide-react";
 import { desk, useDesk } from "../lib/store.ts";
-import { comfyInfo, downloadModel, downloadStatus, engineAllowed, engineMemory, engineModels, newEngineId } from "../lib/media.ts";
+import { comfyInfo, downloadModel, downloadStatus, engineAllowed, engineMemory, engineModels, engineSettings, newEngineId } from "../lib/media.ts";
 import { ModelChooser } from "../ui/ModelChooser.tsx";
 import { outbound } from "../lib/outbound.ts";
 import { withMacAddress } from "../lib/mac.ts";
@@ -147,6 +147,7 @@ export function EnginesDialog({ type, onClose }: { type: "images" | "songs"; onC
                   />
                 </details>
               ) : null}
+              {e.kind !== "comfyui" && e.kind !== "yue2-comfyui" ? <OwnSettings engine={e} onSave={(settings) => edit(e.id, { settings })} /> : null}
               <div className="row">
                 <button className="btn small" onClick={() => void check(e)}>
                   Test
@@ -218,6 +219,57 @@ function MacUpdateLine() {
         Just a restart of the music bridge: <code>launchctl kickstart -k gui/$(id -u)/org.pandoradee.music-bridge</code> · how they're doing:{" "}
         <code>bash ~/pandora-bridge/mac-autostart.sh --status</code>
       </p>
+    </details>
+  );
+}
+
+/** Any of the engine's own API settings, as JSON, sent with every request it gets from here (a character's or a
+ *  script's own settings for one picture or song win over these). "What it has now" reads the engine's current
+ *  configuration, where it lists one (Draw Things does), so the names are there to copy. */
+function OwnSettings({ engine, onSave }: { engine: ImageEngine | SongEngine; onSave: (s: Record<string, unknown> | undefined) => void }) {
+  const shown = engine.settings && Object.keys(engine.settings).length ? JSON.stringify(engine.settings, null, 2) : "";
+  const [text, setText] = useState(shown);
+  const [note, setNote] = useState("");
+  const [now, setNow] = useState("");
+  useEffect(() => setText(shown), [shown]);
+  const save = () => {
+    const t = text.trim();
+    if (!t) return onSave(undefined), setNote("");
+    try {
+      const o = JSON.parse(t) as unknown;
+      if (!o || typeof o !== "object" || Array.isArray(o)) return setNote("That isn't a set of settings: write them as { \"name\": value, … }.");
+      onSave(o as Record<string, unknown>);
+      setNote("Saved: these go with every request.");
+    } catch (err) {
+      setNote(`That isn't valid JSON yet: ${(err as Error).message}`);
+    }
+  };
+  const read = async () => {
+    setNow("Asking…");
+    const why = engineAllowed(engine.url);
+    if (why) return setNow(why);
+    const got = await engineSettings(engine).catch(() => null);
+    setNow(got ? JSON.stringify(got, null, 2) : `${engine.name} doesn't list its settings; its own documentation names them.`);
+  };
+  return (
+    <details>
+      <summary className="small">Engine settings{shown ? " (some set)" : ""}</summary>
+      <div className="small faint">
+        Any setting the engine's API takes, by its own name, sent with every picture or song made here: for Draw Things, for example{" "}
+        <code className="mono">{'{ "guidance_scale": 3, "sampler": "DDIM Trailing", "shift": 1 }'}</code>. A character asking for one picture or song can
+        set any of them for that one.
+      </div>
+      <textarea className="input mono small" rows={4} value={text} onChange={(ev) => setText(ev.target.value)} onBlur={save} placeholder='{ "guidance_scale": 3 }' aria-label="Engine settings (JSON)" />
+      <div className="row">
+        <button className="btn small" onClick={save}>
+          Save
+        </button>
+        <button className="btn small" onClick={() => void read()}>
+          What it has now
+        </button>
+        <span className="small muted grow">{note}</span>
+      </div>
+      {now ? <pre className="mono small" style={{ maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" }}>{now}</pre> : null}
     </details>
   );
 }

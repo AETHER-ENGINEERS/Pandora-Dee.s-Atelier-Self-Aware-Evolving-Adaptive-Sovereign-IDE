@@ -238,6 +238,19 @@ export async function modelWindow(c: Connection, key: string, model: string): Pr
   return n;
 }
 
+/** Whether a model can look at pictures: yes or no when Ollama says, null when the connection can't tell. */
+export async function seesPictures(c: Connection, key: string, model: string): Promise<boolean | null> {
+  if (c.kind !== "ollama") return null;
+  try {
+    const r = await outbound(`${base(c.baseUrl)}/api/show`, { method: "POST", headers: authHeaders(c.kind, key), body: JSON.stringify({ model }) }, c.via);
+    if (!r.ok) return null;
+    const caps = ((await r.json()) as { capabilities?: string[] }).capabilities;
+    return Array.isArray(caps) ? caps.includes("vision") : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function listModels(c: Connection, key: string, signal?: AbortSignal): Promise<string[]> {
   if (c.kind === "ollama") {
     const res = await outbound(`${base(c.baseUrl)}/api/tags`, { headers: authHeaders(c.kind, key), signal }, c.via);

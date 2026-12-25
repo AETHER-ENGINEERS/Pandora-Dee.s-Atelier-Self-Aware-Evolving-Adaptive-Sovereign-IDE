@@ -3,6 +3,8 @@
 // rule that blocks pages from reading answers from servers that don't opt in (AICord, most SearXNG
 // setups, many MCP servers). The request itself is the same either way.
 
+import { gate, workOf } from "./machineGate.ts";
+
 export type Via = "desktop" | "curl" | "python" | "browser";
 
 export const VIA_OPTIONS: { id: Via; label: string; hint: string }[] = [
@@ -87,8 +89,65 @@ const originOf = (url: string) => {
 };
 
 /** Send a request the chosen way. Answers like fetch() does. "browser" falls back to the desktop relay when the
- *  server blocks the page and resending can't do anything twice (see safeToResend). */
+ *  server blocks the page and resending can't do anything twice (see safeToResend). Each machine does one kind of
+ *  work at a time (machineGate.ts): a picture or song waits for the model calls there to finish, and runs alone. */
 export async function outbound(url: string, init: OutInit = {}, via: Via = "desktop"): Promise<Response> {
+  const kind = workOf(url, init.method ?? "GET", typeof init.body === "string" ? init.body : undefined);
+  if (kind === "free") return sendNow(url, init, via);
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return sendNow(url, init, via);
+  }
+  const end = await gate.enter(host, kind, init.signal);
+  let r: Response;
+  try {
+    r = await sendNow(url, init, via);
+  } catch (e) {
+    end();
+    throw e;
+  }
+  if (!r.body) {
+    end();
+    return r;
+  }
+  // the turn lasts until the answer has been read to the end (a streamed chat, a picture's bytes), or is dropped.
+  // An answer nobody goes on reading (only its status looked at) frees the machine after a minute untouched.
+  const reader = r.body.getReader();
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const untouched = () => {
+    clearTimeout(idle);
+    idle = setTimeout(end, 60_000);
+  };
+  untouched();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      clearTimeout(idle);
+      try {
+        const { value, done } = await reader.read();
+        if (!done) untouched();
+        if (done) {
+          clearTimeout(idle);
+          end();
+          c.close();
+        } else c.enqueue(value);
+      } catch (e) {
+        clearTimeout(idle);
+        end();
+        c.error(e);
+      }
+    },
+    cancel(reason) {
+      clearTimeout(idle);
+      end();
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers });
+}
+
+async function sendNow(url: string, init: OutInit, via: Via): Promise<Response> {
   if (via === "browser") {
     const origin = originOf(url);
     // an http server from an https page is blocked before anything is sent: straight to the relay
@@ -117,9 +176,17 @@ export async function outbound(url: string, init: OutInit = {}, via: Via = "desk
     ...(init.hopGuard ? { hopGuard: init.hopGuard } : {}),
     ...(init.body instanceof Uint8Array ? { bodyB64: b64(init.body) } : init.body != null ? { body: init.body } : {}),
   };
-  const r = await fetch("/api/relay", { method: "POST", body: JSON.stringify(job), signal: init.signal });
+  await relaySlot(init.signal);
+  let r: Response;
+  try {
+    r = await fetch("/api/relay", { method: "POST", body: JSON.stringify(job), signal: init.signal });
+  } catch (e) {
+    relayDone();
+    throw e;
+  }
   const status = Number(r.headers.get("X-Relay-Status") || 0);
   if (!status) {
+    relayDone();
     const j = (await r.json().catch(() => ({}))) as { error?: string };
     throw new Error(j.error || `The desktop relay answered ${r.status}.`);
   }
@@ -130,7 +197,77 @@ export async function outbound(url: string, init: OutInit = {}, via: Via = "desk
     /* none */
   }
   const empty = status === 204 || status === 304 || init.method === "HEAD";
-  return new Response(empty ? null : r.body, { status: status < 200 || status > 599 ? 502 : status, headers });
+  if (empty || !r.body) relayDone();
+  return new Response(empty || !r.body ? null : heldUntilRead(r.body), { status: status < 200 || status > 599 ? 502 : status, headers });
+}
+
+// A browser opens at most six connections to the desktop, and a model's answer streams through the relay for minutes.
+// With several characters thinking at once, those streams used every connection, and the page could no longer ask for
+// the inbound API's next request (outside voices were told "the desktop isn't open"). So at most RELAY_OPEN relayed
+// requests are open at a time; the next waits for one to finish. A slot is held until its answer has been read to the
+// end (or cancelled), and let go after ten minutes whatever happens.
+const RELAY_OPEN = 4;
+let relayOpen = 0;
+const relayQueue: (() => void)[] = [];
+async function relaySlot(signal?: AbortSignal | null) {
+  if (signal?.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
+  while (relayOpen >= RELAY_OPEN) {
+    // waiting for a slot; a request cancelled meanwhile leaves the line at once (and never takes a wake-up meant for
+    // the next one: that starved the whole line while characters cancelled requests)
+    const woken = await new Promise<boolean>((res) => {
+      const wake = () => (signal?.removeEventListener("abort", gone), res(true));
+      const gone = () => {
+        const i = relayQueue.indexOf(wake);
+        if (i >= 0) relayQueue.splice(i, 1);
+        res(false);
+      };
+      relayQueue.push(wake);
+      signal?.addEventListener("abort", gone, { once: true });
+    });
+    if (!woken) throw signal?.reason ?? new DOMException("Aborted", "AbortError");
+  }
+  relayOpen++;
+}
+function relayDone() {
+  relayOpen = Math.max(0, relayOpen - 1);
+  relayQueue.shift()?.();
+}
+function heldUntilRead(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    relayDone();
+  };
+  const timer = setTimeout(finish, 600_000);
+  // an answer that goes quiet for three minutes mid-stream (a model server that hung) is stalled: it's cancelled, so
+  // its slot doesn't sit taken for the full ten minutes
+  const STALL = 180_000;
+  return new ReadableStream<Uint8Array>({
+    async pull(c) {
+      try {
+        let idle = 0;
+        const { value, done: end } = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, no) => (idle = window.setTimeout(() => no(new Error("The answer stopped coming (nothing for three minutes).")), STALL))),
+        ]).finally(() => clearTimeout(idle));
+        if (end) {
+          finish();
+          c.close();
+        } else c.enqueue(value);
+      } catch (e) {
+        finish();
+        void reader.cancel(e).catch(() => undefined);
+        c.error(e);
+      }
+    },
+    cancel(reason) {
+      finish();
+      return reader.cancel(reason);
+    },
+  });
 }
 
 const hostOf = (url: string) => {

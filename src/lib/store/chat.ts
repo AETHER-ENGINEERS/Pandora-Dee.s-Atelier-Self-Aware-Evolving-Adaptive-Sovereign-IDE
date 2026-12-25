@@ -2,7 +2,7 @@
 // and memory settings. Handed on by src/lib/store.ts.
 
 import type { OwnTime } from "../ownTimeCore.ts";
-import type { Look } from "../characters.ts";
+import type { Character, Look } from "../characters.ts";
 import type { AvatarAsset } from "../../ui/FullAvatar.tsx";
 
 export type InboxItem = { id: string; at: number; from: string; where: string; via: "vector" | "discord" | "desk"; text: string; note?: string; urgent?: boolean; done?: boolean };
@@ -85,6 +85,10 @@ export type OutsideMail = { id: string; source: "discord" | "vector"; chatId: st
 
 export type CharPrefs = {
   look: Look;
+  /** A built-in character's card as this desktop has it (store.ts allCharacters): voiced from outside, and pictures
+   *  of their own, which take the place of the built-in set (all but the background). Custom characters keep these
+   *  on themselves. */
+  card?: { outside?: { by: string }; art?: Partial<Character["art"]> } & Partial<Pick<Character, "short" | "tagline" | "traits" | "greeting">>;
   /** Her home is a host (Pandora Dee's home host): she visits this desktop as herself, and her turns here are answered
    *  by her one loop at home, with her own SOUL, memory and tools (server/homeLink.mjs). Her key for it is in her own keys. */
   home?: { host: string; resident: string; as?: string };

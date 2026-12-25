@@ -18,7 +18,9 @@ const safePart = (s: string) => s.replace(/[<>:"\\|?*\x00-\x1f]+/g, " ").replace
 
 /** The album folder for a batch: the one asked for (up to three parts, split by /), or the date and the prompt. */
 export function albumFor(prompt: string, d: Date, asked?: string): string {
-  const parts = (asked ?? "").split("/").map(safePart).filter(Boolean).slice(0, 3);
+  // an album given as a path to the pictures folder ("Pictures/made/paper-theatre") means the album inside it, not a
+  // second Pictures/made in the first (Jade, 2026-12-25: her hares landed in Pictures/made/Pictures/made/…)
+  const parts = (asked ?? "").replace(/^[\s/]*pictures\/made(?:\/|$)/i, "").split("/").map(safePart).filter(Boolean).slice(0, 3);
   return parts.length ? parts.join("/") : `${dayOf(d)} ${slugOf(prompt)}`;
 }
 

@@ -27,7 +27,7 @@ import { VECTOR_TOOL, DISCORD_TOOL, DISCORD_HISTORY, NOTIFY } from "./tools/mess
 import { APPS } from "./tools/apps.ts";
 import { mcpTools } from "./tools/mcp.ts";
 import { NOTES_TOOLS } from "./tools/notes.ts";
-import { CATS_TOOL, MUSIC_TOOL, MAKE_PICTURE, MAKE_SONG } from "./tools/media.ts";
+import { CATS_TOOL, MUSIC_TOOL, MAKE_PICTURE, MAKE_SONG, LOOK_AT_PICTURE, CUT_OUT_PICTURE, ENGINE_SETTINGS } from "./tools/media.ts";
 export { cleanPath, type Scope, type TurnCtx } from "./tools/shared.ts";
 export { addJournal, addToMemory, forgetMemory, memoryLines } from "./tools/memory.ts";
 
@@ -55,7 +55,7 @@ export function toolsFor(ctx: TurnCtx): Tool[] {
     if (web) list.push(WEB[0]);
     return list;
   }
-  const list = [...BASE, BASH, MEMORY, EMBEDDINGS, SKILL, USAGE, MY_KEYS, ...NOTES_TOOLS, MUSIC_TOOL, CATS_TOOL, APPS, NOTIFY];
+  const list = [...BASE, BASH, MEMORY, EMBEDDINGS, SKILL, USAGE, MY_KEYS, ...NOTES_TOOLS, MUSIC_TOOL, CATS_TOOL, LOOK_AT_PICTURE, CUT_OUT_PICTURE, APPS, NOTIFY];
   if (web) list.push(...WEB, HTTP, BROWSER);
   if (vector) list.push(VECTOR_TOOL);
   if (discord) list.push(DISCORD_TOOL, DISCORD_HISTORY);
@@ -63,6 +63,7 @@ export function toolsFor(ctx: TurnCtx): Tool[] {
   if (s.media.characterTools) {
     if (s.media.images.some((e) => e.enabled)) list.push(MAKE_PICTURE);
     if (s.media.songs.some((e) => e.enabled)) list.push(MAKE_SONG);
+    if (s.media.images.some((e) => e.enabled) || s.media.songs.some((e) => e.enabled)) list.push(ENGINE_SETTINGS);
   }
   if (s.backup.url) list.push(BACKUP);
   list.push(...mcpTools(ctx));
@@ -92,6 +93,7 @@ export function describeCall(name: string, args: Record<string, unknown>) {
     memory: "used memory",
     music: "used the music player",
     make_picture: "made a picture of",
+    look_at_picture: "looked at",
     make_song: "started a song:",
     note_read: "read the note",
     note_write: "wrote the note",

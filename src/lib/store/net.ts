@@ -15,7 +15,16 @@ export type NetPrefs = {
 };
 
 /** The inbound API: other programs can talk to the characters. */
-export type ApiPrefs = { on: boolean; port: number; lan: boolean; keyName: string };
+export type ApiPrefs = {
+  on: boolean;
+  port: number;
+  lan: boolean;
+  keyName: string;
+  /** Voice keys given out (lib/voices.ts): card id -> the key's sha256 and when it was made. The key itself isn't kept. */
+  voices?: Record<string, { hash: string; made: number }>;
+};
+/** Cards that belong to someone who lives elsewhere: hidden here until invited (lib/voices.ts). */
+export const VOICE_CARDS = ["fae", "noe"];
 
 export type BackupPrefs = {
   url: string;

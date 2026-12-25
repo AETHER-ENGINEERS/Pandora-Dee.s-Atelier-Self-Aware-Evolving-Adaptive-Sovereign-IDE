@@ -358,12 +358,19 @@ export function scopedPrompt(ctx: { me: Character; files: Record<string, string>
     .join("\n");
 }
 
-export const TURN_NUDGE = `[Room note] The others are talking. It's your turn if you have something to add: respond to what was just said, in your own voice. If you have nothing worth adding, reply with exactly ${PASS}`;
+/** Kept this light on purpose: rules about when to talk make a character doubt whether she may, and go quiet. */
+export const TURN_NUDGE = `[Room note] The room is open. Say what you like, or ${PASS} to just listen.`;
 
 /** Split <think>…</think> out of a reply. An unclosed <think> (still streaming) counts as thinking so far. */
 export function splitThink(raw: string): { text: string; thinking: string } {
   const parts: string[] = [];
   let text = raw.replace(/<think(?:ing)?>([\s\S]*?)<\/think(?:ing)?>/gi, (_, t: string) => (parts.push(t.trim()), ""));
+  // a closing tag with no opener (the template opened it for her): everything before the last one was thinking
+  const orphan = /^([\s\S]*)<\/think(?:ing)?>/i.exec(text);
+  if (orphan) {
+    parts.unshift(orphan[1].replace(/<\/?think(?:ing)?>/gi, "").trim());
+    text = text.slice(orphan[0].length);
+  }
   const open = /<think(?:ing)?>([\s\S]*)$/i.exec(text);
   if (open) {
     parts.push(open[1].trim());
@@ -392,8 +399,26 @@ export function tidyReply(me: Character, raw: string, room: Character[]): string
   return text.trim();
 }
 
+/** A pass that says a few words with it, on the same line: "(pass) — still holding for Claude", "(passes, lantern lit)
+ *  The sprite's on the table." Those words are her aside, not a turn taken: they don't start another round. Returns the
+ *  aside (maybe ""), or null when the reply isn't such a pass. A marker on a line of its own before real words is not
+ *  this ("(pass)\n\nActually, one thing…" is her speaking). Dee and Jade, 2026-12-24: twenty such passes in a row. */
+export function passAside(text: string): string | null {
+  const t = text.trim();
+  const m = /^[*_]?\((pass(?:es|ed|ing)?|no_reply)\b[^)\n]*\)[*_]?\.?(\s*)(?:[—–-][ \t]*)?/iu.exec(t);
+  if (!m) return null;
+  const rest = t.slice(m[0].length).trim();
+  if (!rest) return /^pass(?:es|ed|ing)$/i.test(m[1]) ? "" : null; // a bare "(pass)" is isPass's
+  if (rest.includes("\n")) return null; // more than a line is speech
+  const onlyEmoji = !rest.replace(/[\p{Extended_Pictographic}\u200d\ufe0f\s.…]/gu, "");
+  // words on a new line after a bare "(pass)" are her speaking; after "(passes, lantern lit)" they're her aside
+  if (m[2].includes("\n") && !/^pass(?:es|ed|ing)$/i.test(m[1]) && !onlyEmoji) return null;
+  return rest;
+}
+
 export function isPass(text: string) {
-  const t = text.trim().toLowerCase();
+  // the marker alone, whatever dresses it: brackets, stars, a full stop, an emoji or two ("(pass) 🌙")
+  const t = text.trim().toLowerCase().replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, "").trim();
   if (t === "no_reply" || t === "no reply" || t === "(no_reply)") return true;
   return t === PASS || t === "pass" || t === "(pass)." || t === "*pass*";
 }

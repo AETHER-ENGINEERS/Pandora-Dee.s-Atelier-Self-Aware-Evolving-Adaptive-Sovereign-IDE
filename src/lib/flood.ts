@@ -21,6 +21,7 @@ export type FloodState = {
 
 export const FLOOD_DEFAULT: FloodState = { armed: true, shut: false, reason: "", at: 0, recent: [] };
 
+/** What shuts it, for people. AIs speaking through this desktop are held only to the first two. */
 export const FLOOD_RULES = [
   `${BURST} messages within ${WINDOW_MS / 1000} seconds`,
   `the same message ${REPEAT} times`,
@@ -32,15 +33,16 @@ export function fingerprint(text: string) {
   return text.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 180);
 }
 
-/** Weigh one incoming message. Returns a reason when the gate should shut. */
-export function judge(recent: Stamp[], text: string, now: number): { trip: string; recent: Stamp[] } {
+/** Weigh one incoming message. Returns a reason when the gate should shut. `ai`: an AI speaking through this desktop's
+ *  own API or page; long messages are normal between AIs, so size doesn't count, but a burst or a repeat (a loop) does. */
+export function judge(recent: Stamp[], text: string, now: number, ai = false): { trip: string; recent: Stamp[] } {
   const next = [...recent.filter((s) => now - s.at < WINDOW_MS), { key: fingerprint(text), chars: text.length, at: now }].slice(-12);
-  if (text.length >= LARGE) return { trip: "One very large message arrived at once.", recent: [] };
+  if (!ai && text.length >= LARGE) return { trip: "One very large message arrived at once.", recent: [] };
   if (next.length >= BURST) return { trip: "Too many messages arrived in a short time.", recent: [] };
   const last = next[next.length - 1];
   const same = next.filter((s) => s.key === last.key).length;
   if (last.key.length >= 12 && same >= REPEAT) return { trip: "The same message arrived again and again.", recent: [] };
-  if (next.filter((s) => s.chars >= HEAVY).length >= HEAVY_COUNT) return { trip: "Several large messages arrived together.", recent: [] };
+  if (!ai && next.filter((s) => s.chars >= HEAVY).length >= HEAVY_COUNT) return { trip: "Several large messages arrived together.", recent: [] };
   return { trip: "", recent: next };
 }
 

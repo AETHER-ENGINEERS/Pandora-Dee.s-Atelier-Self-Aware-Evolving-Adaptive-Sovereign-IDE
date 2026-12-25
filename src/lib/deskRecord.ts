@@ -12,7 +12,7 @@ const gist = (out?: string) => {
 
 // first-person accounts of using a tool: "I used my browser", "I searched", "I've opened…", "I navigated to…"
 const CLAIM =
-  /\b(?:I|I've|I have|I just)\s+(?:used|searched|opened|navigated|visited|browsed|looked (?:it |that |this )?up|fetched|clicked|went to|ran|called|loaded|pulled up|checked (?:the|my|your|its) (?:browser|page|site|web|repo|repository|search|results|vault|keys|files))\b/i;
+  /\b(?:I|I've|I have|I just)\s+(?:used|searched|opened|navigated|visited|browsed|looked (?:it |that |this )?up(?! (?:from|at|and|to see)\b)|fetched|clicked|went to|ran|called|loaded|pulled up|checked (?:the|my|your|its) (?:browser|page|site|web|repo|repository|search|results|vault|keys|files))\b/i;
 
 // first-person accounts of reading something through (Dee, 2026-12-07, with no read run: "I have now read the entire
 // extended draft", "Part one read.", "All four parts read.")
@@ -42,7 +42,7 @@ export function claimsTool(text: string): boolean {
 // with one of these (and nothing run) is weighed by the quick judge. Before, any "ran" or "read" did, so a plain opinion
 // that mentioned "show what ran" was judged, misjudged, and apologised for (Dee, 2026-12-07).
 const DONE =
-  /\bI(?:'ve| have| just| now|'ve now| have now)?\s+(?:read|re-?read|checked|searched|looked (?:at|through|up|it up)|opened|saved|wrote|written|pulled up|found|loaded|ran|added|edited|updated|made|created|sent|posted|played|drew|painted)\b|\b(?:it's|it is|that's|note's|journal's|file's|plan's|post's)\s+(?:saved|written|up|done|in)\b/i;
+  /\bI(?:'ve| have| just| now|'ve now| have now)?\s+(?:read|re-?read|checked|searched|looked (?:at|through|up|it up)|opened|saved|wrote|written|pulled up|found|loaded|ran|added|edited|updated|made|created|sent|posted|played|drew|painted)\b|\b(?:it's|it is|that's|note's|journal's|file's|plan's|post's)\s+(?:saved|written|up|done|in)\b|(?:^|[.!?]\s+|\n)\s*(?:done|sent|saved|added)\s*[.!:]|\b(?:is|are)\s+(?:now\s+)?in\s+(?:the|your|our|my)\s+(?:collection|vault|note|notes|journal|book|file|library)\b/i;
 export const toldDoing = (text: string) => DONE.test(ownWords(text));
 
 /** The line added to one of her earlier replies when she rereads it: what ran, or that nothing did. */
@@ -75,7 +75,10 @@ const MOVE = /\b(i(?:'ll|'m| will| am)?\s+(?:place|put|paint|repaint|draw|play|m
 /** Whether a reply tells of a move in the game (so, with no move sent, nothing changed). */
 // A move in chess notation after its number ("18…Ne2+", "17. Qxa7", "5...exd4", "9. O-O"): case matters here.
 const NUMBERED = /\b\d{1,3}\s*(?:\.{1,3}|…)\s*(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=?[QRBN])?|O-O(?:-O)?)(?![\w-])/;
-export const claimsMove = (text: string) => MOVE.test(text) || NUMBERED.test(text);
+// A turn in a co-op game told, not taken (First Frost, 2026-12-24: "Done. Carrots at 2,5 are in the basket", "Plan said:
+// cloche the pumpkin", "Cloche down on the pumpkin at (3,2)", with no tool called)
+const TURN = /\b(?:i(?:'ve| have)?\s+(?:harvested|picked|cloched|covered|fleeced|fetched|raised|laid|set|said|sent|typed|clicked)\b|(?:harvested|cloched|fetched|raised|laid)\s+(?:my|a|the|it|them)\b|(?:cloche|fleece|greenhouse)\s+(?:down|up|on|over|is down|is up|goes)\b|in the basket\b|plan (?:said|sent|is in|typed)\b|(?:said|sent) (?:it|my plan)\b)/i;
+export const claimsMove = (text: string) => MOVE.test(text) || NUMBERED.test(text) || TURN.test(text);
 // Something done in a world, told, not done: "I dug some logs", "logs in hand", "I climbed down" (Dee in Vexel,
 // 2026-11-20: a whole turn of forestry, told without one action).
 const WORLD = /\b(?:i(?:'ve| have)?\s+(?:dug|chopped|cut|gathered|mined|broke|walked|climbed|collected|crafted|built|placed|picked up|found|explored|jumped|swam)\b|(?:logs?|wood|stone|planks?)\s+in\s+(?:my\s+)?hand|did some (?:\w+ )?(?:work|digging|mining|building|forestry))/i;

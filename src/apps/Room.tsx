@@ -1,5 +1,5 @@
 import { toCss } from "../lib/zoom.ts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Infinity as InfinityIcon,
   MessagesSquare,
@@ -42,6 +42,20 @@ import { copyText } from "../lib/clipboard.ts";
 import { askText } from "../ui/Ask.tsx";
 import { takeRoomDraft } from "../lib/sendTo.ts";
 import { RoomTabs } from "../ui/RoomTabs.tsx";
+import { drawFrom, earlier, latestPart } from "../lib/threadWindow.ts";
+
+/** A folded part (her thinking, a tool's result) whose inside is only made while it's open: in a long chat they're
+ *  most of the page, and nearly all of them stay shut. `open` sets how it starts, and follows when that changes. */
+function Fold({ className, open = false, summary, children }: { className: string; open?: boolean; summary: ReactNode; children: () => ReactNode }) {
+  const [on, setOn] = useState(open);
+  useEffect(() => setOn(open), [open]);
+  return (
+    <details className={className} open={on} onToggle={(e) => setOn(e.currentTarget.open)}>
+      <summary>{summary}</summary>
+      {on ? children() : null}
+    </details>
+  );
+}
 
 /** The latest character reply that Retry would replace. */
 function retryTarget(messages: Message[]) {
@@ -128,6 +142,25 @@ export function RoomApp() {
   const roomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
+  // only the chat's latest part is drawn (lib/threadWindow.ts); `keep` holds the reader's place while more is added above
+  const part = useRef({ chat: s.chatId, from: latestPart(s.messages.length) });
+  if (part.current.chat !== s.chatId) part.current = { chat: s.chatId, from: latestPart(s.messages.length) };
+  else part.current.from = drawFrom(s.messages.length, part.current.from, atBottom.current);
+  const from = part.current.from;
+  const keep = useRef<number | null>(null);
+  const [, redraw] = useState(0);
+  const showEarlier = () => {
+    const el = threadRef.current;
+    keep.current = el ? el.scrollHeight - el.scrollTop : null;
+    atBottom.current = false;
+    part.current.from = earlier(part.current.from);
+    redraw((n) => n + 1);
+  };
+  useLayoutEffect(() => {
+    const el = threadRef.current;
+    if (el && keep.current !== null) el.scrollTop = el.scrollHeight - keep.current;
+    keep.current = null;
+  }, [from]);
   // The message box: it grows with what's typed (up to 40% of the room), or stays the height its divider was
   // dragged to (kept per browser; double-click the divider to go back to growing).
   const [inputH, setInputH] = useState<number | null>(() => {
@@ -344,7 +377,12 @@ export function RoomApp() {
             )}
           </div>
         ) : null}
-        {s.messages.map((m) => {
+        {from > 0 ? (
+          <button className="btn small" style={{ alignSelf: "center" }} onClick={showEarlier}>
+            Show earlier messages ({from} more)
+          </button>
+        ) : null}
+        {s.messages.slice(from).map((m) => {
           if (m.pass) return null;
           if (m.kind === "notice")
             return (
@@ -375,32 +413,46 @@ export function RoomApp() {
                           {t.note}
                         </span>
                       ) : (
-                        <details key={i} className={`tool-row${t.running ? " running" : t.ok ? " ok" : " fail"}${t.desk ? " desk" : ""}`}>
-                          <summary>
-                            <span className="mark">{t.running ? "…" : t.desk ? "!" : t.ok ? "✓" : "✗"}</span>
-                            {t.note}
-                            {t.ms !== undefined ? <span className="faint"> · {t.ms < 1000 ? `${t.ms} ms` : `${(t.ms / 1000).toFixed(1)} s`}</span> : null}
-                          </summary>
-                          {t.args && t.args !== "{}" ? (
+                        <Fold
+                          key={i}
+                          className={`tool-row${t.running ? " running" : t.ok ? " ok" : " fail"}${t.desk ? " desk" : ""}`}
+                          summary={
                             <>
-                              <div className="tool-label">Sent</div>
-                              <pre>{t.args}</pre>
+                              <span className="mark">{t.running ? "…" : t.desk ? "!" : t.ok ? "✓" : "✗"}</span>
+                              {t.note}
+                              {t.ms !== undefined ? <span className="faint"> · {t.ms < 1000 ? `${t.ms} ms` : `${(t.ms / 1000).toFixed(1)} s`}</span> : null}
                             </>
-                          ) : null}
-                          <div className="tool-label">{t.desk ? "The desk's note" : "Came back"}</div>
-                          {t.out !== undefined ? <pre>{t.out || "(nothing)"}</pre> : <div className="faint small">Running…</div>}
-                        </details>
+                          }
+                        >
+                          {() => (
+                            <>
+                              {t.args && t.args !== "{}" ? (
+                                <>
+                                  <div className="tool-label">Sent</div>
+                                  <pre>{t.args}</pre>
+                                </>
+                              ) : null}
+                              <div className="tool-label">{t.desk ? "The desk's note" : "Came back"}</div>
+                              {t.out !== undefined ? <pre>{t.out || "(nothing)"}</pre> : <div className="faint small">Running…</div>}
+                            </>
+                          )}
+                        </Fold>
                       ),
                     )}
                   </div>
                 ) : null}
                 {c && m.thinking && s.chat.thinking !== "hidden" ? (
-                  <details className="thinking" open={s.chat.thinking === "open" || (Boolean(s.busy[c.id]) && !text)}>
-                    <summary>
-                      {s.busy[c.id] && !text ? "Thinking…" : "Thinking"} <span className="faint">· {m.thinking.split(/\s+/).length} words</span>
-                    </summary>
-                    <Markdown className="thinking-text" text={m.thinking} />
-                  </details>
+                  <Fold
+                    className="thinking"
+                    open={s.chat.thinking === "open" || (Boolean(s.busy[c.id]) && !text)}
+                    summary={
+                      <>
+                        {s.busy[c.id] && !text ? "Thinking…" : "Thinking"} <span className="faint">· {m.thinking.split(/\s+/).length} words</span>
+                      </>
+                    }
+                  >
+                    {() => <Markdown className="thinking-text" text={m.thinking ?? ""} />}
+                  </Fold>
                 ) : null}
                 {editing?.id === m.id ? (
                   <div className="edit-box">
