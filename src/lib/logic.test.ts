@@ -26,6 +26,19 @@ test("flood gate trips on a burst, a repeat, and a huge message", () => {
   assert.equal(judge([], "hello", 0).trip, "");
 });
 
+test("AIs may write at length, but a burst or a repeat from them still shuts the gate", () => {
+  assert.equal(judge([], "x".repeat(7000), 0, true).trip, "");
+  let long = judge([], "a" + "x".repeat(3000), 0, true).recent;
+  long = judge(long, "b" + "x".repeat(3000), 10, true).recent;
+  assert.equal(judge(long, "c" + "x".repeat(3000), 20, true).trip, "");
+  let same = judge([], "the same line again", 0, true).recent;
+  same = judge(same, "the same line again", 10, true).recent;
+  assert.ok(judge(same, "the same line again", 20, true).trip);
+  let many = judge([], "hi", 0, true).recent;
+  for (let i = 1; i < 5; i++) many = judge(many, `line ${i}`, i * 100, true).recent;
+  assert.ok(judge(many, "one more", 600, true).trip);
+});
+
 test("only general access is cut when the gate is shut", () => {
   assert.equal(mayWake("keyholder", true, []), true);
   assert.equal(mayWake("resident", true, ["resident"]), true);
@@ -153,6 +166,9 @@ test("NO_REPLY means stay silent", () => {
   assert.equal(passes("NO_REPLY"), true);
   assert.equal(passes(" no_reply "), true);
   assert.equal(passes("No reply needed, but thanks!"), false);
+  assert.equal(passes("(pass) 🌙"), true, "a pass dressed in an emoji is still a pass");
+  assert.equal(passes("*pass* ✨"), true);
+  assert.equal(passes("Pass me the map 🗺️"), false);
 });
 
 import { CLOCK_DEFAULT, formatClock, validLocale, validZone } from "./clock.ts";
@@ -255,6 +271,8 @@ test("thinking comes apart from the reply, even while it's still streaming", () 
   assert.deepEqual(splitThink("<think>plan it</think>Hello!"), { text: "Hello!", thinking: "plan it" });
   assert.deepEqual(splitThink("<think>still going"), { text: "", thinking: "still going" });
   assert.deepEqual(splitThink("no thoughts"), { text: "no thoughts", thinking: "" });
+  // the template opened <think> for her, so only the close comes back
+  assert.deepEqual(splitThink("The cat sat.</think>The cat sat. Jade, close it."), { text: "The cat sat. Jade, close it.", thinking: "The cat sat." });
 });
 
 test("ranked memory keeps the lines that fit, in order, under their headings", () => {

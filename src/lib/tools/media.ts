@@ -90,7 +90,7 @@ const SIZES: Record<string, [number, number]> = { square: [1024, 1024], portrait
 export const MAKE_PICTURE: Tool = {
   name: "make_picture",
   description:
-    "Make a picture with the desktop's picture engine. Describe it fully (subject, setting, light, style). It's saved in the vault; show it in your reply with the Markdown the result gives you. Only when {{PERSON_NAME}} asks, or clearly would like one.",
+    "Make a picture with the desktop's picture engine. Describe it fully (subject, setting, light, style). It's saved in the vault; show it in your reply with the Markdown the result gives you. When {{PERSON_NAME}} asks, or when you have something you'd like to show.",
   parameters: obj(
     {
       prompt: { type: "string", description: "What the picture shows, in detail" },
@@ -101,10 +101,79 @@ export const MAKE_PICTURE: Tool = {
     },
     ["prompt"],
   ),
-  run: async (charId, a) => {
+  run: async (charId, a, ctx) => {
     const made = await pictureFor(charId, a);
     if (typeof made === "string") return made;
-    return `Saved ${made.path}. To show it: ![${str(a.prompt).slice(0, 60).replace(/[[\]]/g, "")}](${made.url})`;
+    ctx.seen = await pictureToSee(made.path);
+    ctx.seenAs = ctx.seen ? "The picture you made" : undefined;
+    return `Saved ${made.path}.${ctx.seen ? " It comes next, for you to look at." : " It couldn't be read back, so you haven't seen it."} To show it: ![${str(a.prompt).slice(0, 60).replace(/[[\]]/g, "")}](${made.url})`;
+  },
+};
+
+/** A picture in the vault, small enough for a model to look at. Undefined when it can't be read. */
+async function pictureToSee(path: string): Promise<{ data: string; mime: string }[] | undefined> {
+  try {
+    const r = await fetch(`/api/vault/file?path=${encodeURIComponent(path)}`);
+    if (!r.ok) return undefined;
+    const bmp = await createImageBitmap(await r.blob());
+    const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k);
+    c.height = Math.round(bmp.height * k);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    return [{ data: c.toDataURL("image/jpeg", 0.85).split(",")[1], mime: "image/jpeg" }];
+  } catch {
+    return undefined;
+  }
+}
+
+export const LOOK_AT_PICTURE: Tool = {
+  name: "look_at_picture",
+  description: "Look at a picture saved in the vault: one you made, or any other, by its path.",
+  parameters: obj({ path: { type: "string", description: "Its path in the vault, such as Pictures/made/harbour.png" } }, ["path"]),
+  run: async (_id, a, ctx) => {
+    const path = str(a.path).replace(/^\/+/, "");
+    const seen = await pictureToSee(path);
+    if (!seen) return `There's no picture to look at: ${path}.`;
+    ctx.seen = seen;
+    ctx.seenAs = `The picture ${path}`;
+    return `${path} comes next.`;
+  },
+};
+
+export const CUT_OUT_PICTURE: Tool = {
+  name: "cut_out_picture",
+  description:
+    "Cut the subject out of a picture in the vault whose background is plain (a plant painted on white, a figure on flat black): the background becomes see-through, so the subject can stand on a scene, a game board or a map. Saved beside it as a PNG. Same-coloured parts inside the subject (a white flower, dark hair) are kept.",
+  parameters: obj(
+    {
+      path: { type: "string", description: "The picture's path in the vault, such as Pictures/made/basil.png" },
+      tolerance: { type: "number", description: "How close to the background's colour a pixel must be to go (default 34; raise it for a mottled background)" },
+      save_as: { type: "string", description: "Where to save the cut-out (default: beside it, named '… cut out.png')" },
+    },
+    ["path"],
+  ),
+  run: async (_id, a) => {
+    const path = str(a.path).replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!/\.(png|jpe?g|webp)$/i.test(path)) return "Give a picture's path in the vault (png, jpg or webp).";
+    const r = await fetch(`/api/vault/file?path=${encodeURIComponent(path)}`).catch(() => null);
+    if (!r?.ok) return `There's no picture at ${path}.`;
+    const { cutOut } = await import("../cutout.ts");
+    const img = await createImageBitmap(await r.blob());
+    const canvas = new OffscreenCanvas(img.width, img.height);
+    const g = canvas.getContext("2d");
+    if (!g) return "This page can't draw pictures.";
+    g.drawImage(img, 0, 0);
+    const data = g.getImageData(0, 0, img.width, img.height);
+    const cleared = cutOut(data.data, img.width, img.height, { tolerance: Number(a.tolerance) || undefined });
+    g.putImageData(data, 0, 0);
+    const share = cleared / (img.width * img.height);
+    if (share < 0.05) return `Hardly any background came away (${Math.round(share * 100)}%): ${path} may not have a plain background, or try a higher tolerance.`;
+    const out = str(a.save_as).replace(/\\/g, "/").replace(/^\/+/, "") || path.replace(/\.[^.]+$/, "") + " cut out.png";
+    const saved = await fetch(`/api/vault/file?path=${encodeURIComponent(out)}`, { method: "PUT", body: await canvas.convertToBlob({ type: "image/png" }) });
+    if (!saved.ok) return `The cut-out couldn't be saved to ${out}.`;
+    return `Cut out: ${Math.round(share * 100)}% of ${path} was background and is now see-through. Saved as ${out}.`;
   },
 };
 

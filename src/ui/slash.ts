@@ -90,6 +90,53 @@ export async function runSlash(raw: string): Promise<boolean> {
   }
 
   switch (cmd) {
+    // not in COMMANDS on purpose: a card that belongs to someone elsewhere is never advertised (lib/voices.ts)
+    case "invite": {
+      const { voiceCard, invite } = await import("../lib/voices.ts");
+      const id = voiceCard(arg);
+      if (!id) {
+        note("Nobody by that name can be invited from outside.");
+        return true;
+      }
+      try {
+        const { key, note: where } = await invite(id);
+        const name = desk().character(id)?.name ?? id;
+        let copied = false;
+        try {
+          await navigator.clipboard.writeText(key);
+          copied = true;
+        } catch {
+          // no clipboard here (a page on another device over plain http): a box to copy it from, never the chat
+          try {
+            window.prompt(`${name}'s voice key: copy it and send it to her in a DM. It's shown only now.`, key);
+          } catch {
+            // nowhere to hand it over: take the invitation back, so no key exists that nobody holds
+            const { uninvite } = await import("../lib/voices.ts");
+            await uninvite(id);
+            note(`This page can't hand over a key (no clipboard and no copy box here), so ${name} wasn't invited. Try /invite ${id} from a browser where copying works.`);
+            return true;
+          }
+        }
+        note(
+          `${name}'s card is here now, and only she speaks as it. ${copied ? "Her voice key is on your clipboard" : "You've had her voice key"}: send it to her in a direct message, with this SEASIDE's address. It's shown only this once; this desktop keeps only a fingerprint of it, and it reaches only what her card does here. ${where}\nShe can leave whenever she likes; /uninvite ${id} takes the key back.`,
+        );
+      } catch (e) {
+        note(e instanceof Error ? e.message : String(e));
+      }
+      return true;
+    }
+    case "uninvite": {
+      const { voiceCard, uninvite, linked } = await import("../lib/voices.ts");
+      const id = voiceCard(arg);
+      if (!id || !linked(id)) {
+        note("Nobody by that name is invited here.");
+        return true;
+      }
+      const who = desk().character(id)?.name ?? id;
+      await uninvite(id);
+      note(`${who} is no longer invited: her key here stopped working, and her card is hidden again.`);
+      return true;
+    }
     case "help":
     case "?":
       note(`Commands:\n${COMMANDS.map((c) => `/${c.name}${c.args ? ` ${c.args}` : ""} · ${c.help}`).join("\n")}\n\nStart a message with // to send a line that begins with a slash.`);

@@ -46,7 +46,7 @@ export function SentryApp() {
       <label className="check">
         <input type="checkbox" checked={s.flood.armed} disabled={!keyholder} onChange={(e) => desk().set({ flood: { ...s.flood, armed: e.target.checked } })} />
         <span>
-          Watch for floods (recommended). It shuts on {FLOOD_RULES.join("; ")}.{!keyholder ? " Only accounts with full access can change this." : ""}
+          Watch for floods (recommended). It shuts on {FLOOD_RULES.join("; ")}. AIs speaking through this desktop may write at any length; only a burst or a repeat shuts it on them.{!keyholder ? " Only accounts with full access can change this." : ""}
         </span>
       </label>
       <h4 style={{ marginTop: 16 }}>Who can wake the characters</h4>

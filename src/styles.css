@@ -161,12 +161,15 @@ button.tag-sensitive.link:hover { background: color-mix(in srgb, var(--warn) 14%
   box-shadow: 0 12px 40px rgba(0, 0, 0, .5);
 }
 .dock button {
-  position: relative; width: 46px; height: 46px; flex: none; border-radius: 12px; border: 1px solid transparent;
+  position: relative; width: 46px; height: 46px; padding: 0; flex: none; border-radius: 12px; border: 1px solid transparent;
   background: rgba(255, 255, 255, .04); color: var(--text); display: grid; place-items: center; transition: transform .12s, background .12s;
 }
 .dock button:hover { transform: translateY(-3px); background: var(--raise-2); border-color: var(--line-strong); }
 .dock button.running::before { content: ""; position: absolute; bottom: 2px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); }
 .dock button.front { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+/* painted icons sit on near-black, which the desktop sees through; the picture is larger than its place by its soft edge */
+.app-art { position: relative; display: block; flex: none; mix-blend-mode: screen; pointer-events: none; }
+.app-art img { position: absolute; left: -16.7%; top: -16.7%; width: 133.4%; height: 133.4%; max-width: none; -webkit-mask: radial-gradient(circle closest-side, #000 74%, transparent 100%); mask: radial-gradient(circle closest-side, #000 74%, transparent 100%); }
 .dock .gap { width: 1px; background: var(--line); margin: 6px 3px; flex: none; }
 
 /* ---------- windows ---------- */
@@ -327,11 +330,11 @@ body.dragging-window iframe, body.dragging-window webview { pointer-events: none
 .profile { display: grid; grid-template-columns: 160px 1fr; gap: 16px; padding: 14px; }
 .profile .pic { border-radius: 12px; overflow: hidden; height: 220px; background: #0a0810; }
 .profile .pic img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+/* a figure (a cut-out) stands whole in the frame; a picture with its background fills it */
+.profile .pic .figure img { object-fit: contain; object-position: center bottom; }
 .cast-narrow .cast-list { grid-template-columns: 1fr; }
 .cast-narrow .cast-card { flex-direction: row; align-items: center; }
 .cast-narrow .cast-card .pic { width: 54px; height: 54px; flex: none; border-radius: 10px; margin: 6px; }
-/* a figure (a cut-out) stands whole in the frame; a picture with its background fills it */
-.profile .pic .figure img { object-fit: contain; object-position: center bottom; }
 .cast-narrow .cast-card .traits, .cast-narrow .cast-card .tl { display: none; }
 .cast-narrow .profile { grid-template-columns: 1fr; }
 

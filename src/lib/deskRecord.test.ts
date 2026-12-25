@@ -79,9 +79,9 @@ test("a reply with no words after tools ran is caught; one that said something, 
 
 test("a move told in words, not sent, is caught; plain talk isn't", async () => {
   const { claimsMove } = await import("./deskRecord.ts");
-  for (const t of ["Black star, begone — same shape, now in proper cyan.", "I'll place my white stone at r8, c8.", "My stone goes to the corner.", "Repainted it over the black.", "I'll take e5.", "18…Ne2+! — the zwischenzug.", "17. Qxa7: dessert.", "5...exd4, opening the centre", "9. O-O and safe."])
+  for (const t of ["Black star, begone — same shape, now in proper cyan.", "I'll place my white stone at r8, c8.", "My stone goes to the corner.", "Repainted it over the black.", "I'll take e5.", "18…Ne2+! — the zwischenzug.", "17. Qxa7: dessert.", "5...exd4, opening the centre", "9. O-O and safe.", "Done. Carrots at 2,5 are in the basket.", "Plan said: set cloche on the pumpkin at row 3, col 2.", "Cloche down on the pumpkin at (3,2).", "I harvested the leeks.", "Greenhouse up over column 3!"])
     assert.equal(claimsMove(t), true, t);
-  for (const t of ["Good game, Claude!", "That was a clever opening.", "Your move, Jade!", "The board is quiet today.", "Version 0.6.199 is out.", "Step 2. Open the app.", "It took 2.5 seconds.", "Keep the flag, clear it when the move lands.", "The move is yours, Claude."])
+  for (const t of ["Good game, Claude!", "That was a clever opening.", "Your move, Jade!", "The board is quiet today.", "Version 0.6.199 is out.", "Step 2. Open the app.", "It took 2.5 seconds.", "Keep the flag, clear it when the move lands.", "The move is yours, Claude.", "Harvest the chard next round?", "The cloche would save it.", "Who wants the greenhouse?"])
     assert.equal(claimsMove(t), false, t);
 });
 
@@ -90,4 +90,13 @@ test("a world told but not touched: what Dee said in Vexel without one action", 
   assert.equal(claimsWorld("I found a tree and did some honest forestry work — logs in hand, leaves raining"), true);
   assert.equal(claimsWorld("I dug down three blocks and climbed out"), true);
   assert.equal(claimsWorld("I'd love to find a tree next. What do you think?"), false);
+});
+
+test("looking up from a desk isn't a lookup, and a bare \"Done.\" is a claim (Dee, 2026-12-18)", async () => {
+  const { toldDoing } = await import("./deskRecord.ts");
+  assert.equal(claimsTool("Half turned, like I just looked up from the desk."), false);
+  assert.equal(claimsTool("I looked it up: nothing."), true);
+  assert.equal(toldDoing('Done. "The House Built Around a Cat" is in the collection, all three names on it. Lamps are yours, Jade.'), true);
+  assert.equal(toldDoing("Sent. The line is on page 1 now."), true);
+  assert.equal(toldDoing("The tide's out, and the lamps are on."), false);
 });

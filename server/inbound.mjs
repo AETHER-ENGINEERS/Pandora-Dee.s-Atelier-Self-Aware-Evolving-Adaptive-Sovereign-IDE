@@ -5,12 +5,20 @@ import http from "node:http";
 import crypto from "node:crypto";
 
 const API = 1;
-const ROUTES = ["/v1/status", "/v1/chats", "/v1/history", "/v1/chat", "/v1/speak", "/v1/self", "/v1/inbox", "/v1/reply", "/v1/engines", "/v1/picture", "/v1/song", "/v1/flows", "/v1/flow"];
+const ROUTES = ["/v1/status", "/v1/chats", "/v1/history", "/v1/chat", "/v1/speak", "/v1/self", "/v1/wait", "/v1/game", "/v1/look", "/v1/inbox", "/v1/reply", "/v1/engines", "/v1/picture", "/v1/song", "/v1/flows", "/v1/flow"];
 
 let server = null;
-let cfg = { on: false, port: 15700, lan: false, token: "" };   // 8787 belongs to the Vector bridge (see store.ts)
+let cfg = { on: false, port: 15700, lan: false, token: "", voices: {} };   // 8787 belongs to the Vector bridge (see store.ts)
+// A voice key: given to one character voiced from outside (Pandora Dee Fae, say) when the desktop's person invites her
+// (/invite in the room). It's hers to keep, and reaches only what her card does in the room; the desktop keeps only
+// its hash (cfg.voices: card id -> sha256 hex), so it can be checked and revoked but never shown again.
+const VOICE_ROUTES = ["/v1/status", "/v1/history", "/v1/speak", "/v1/self", "/v1/wait", "/v1/game", "/v1/look", "/v1/inbox", "/v1/reply", "/v1/engines", "/v1/picture", "/v1/song"];
+const sha = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
 const jobs = [];
 const waiting = new Map();
+// /v1/wait requests a page has taken and not answered yet: a page that reloads loses them, so the next page takes them
+// up again (hello) instead of the caller waiting out its whole timeout, deaf to the room
+const heldWaits = new Map();
 let pollers = [];
 let lastPoll = 0;
 
@@ -25,21 +33,33 @@ function json(res, code, body) {
   res.end(JSON.stringify(body));
 }
 
+// requests the page has taken and not yet answered (waits aside): while there are some, the page is open, only busy
+const inHand = () => [...waiting.keys()].some((id) => !jobs.some((j) => j.id === id) && !heldWaits.has(id));
 const fail = (res, code, err, message) => json(res, code, { ok: false, api: API, error: { code: err, message } });
 
-function tokenOk(req, url) {
+/** Who is asking: "full" (the desktop's own token), { voice: card id } (a voice key), or null. */
+function whoAsks(req, url) {
   const given = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "") || url.searchParams.get("token") || "";
-  if (!cfg.token || !given) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(cfg.token);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (!given) return null;
+  if (cfg.token) {
+    const a = Buffer.from(given);
+    const b = Buffer.from(cfg.token);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return "full";
+  }
+  const h = Buffer.from(sha(given), "hex");
+  for (const [id, hex] of Object.entries(cfg.voices || {})) {
+    const k = Buffer.from(String(hex), "hex");
+    if (k.length === h.length && crypto.timingSafeEqual(k, h)) return { voice: id };
+  }
+  return null;
 }
 
 function wake() {
   const job = jobs.shift();
   if (!job) return;
   const p = pollers.shift();
-  if (p) p(job);
+  // a page taking a request is a page that's open (it may be busy with it a while before it asks for the next)
+  if (p) (lastPoll = Date.now(), p(job));
   else jobs.unshift(job);
 }
 
@@ -51,10 +71,12 @@ function handle(req, res) {
     return json(res, 200, { ok: true, api: API, app: "pandora-dee-desktop", endpoints: ["/v1/health", ...ROUTES] });
   }
   if (!ROUTES.includes(url.pathname)) return fail(res, 404, "not_found", "Unknown route.");
-  if (!tokenOk(req, url)) {
+  const who = whoAsks(req, url);
+  if (!who) {
     return setTimeout(() => fail(res, 401, "token", "Missing or wrong token."), 400);
   }
-  if (Date.now() - lastPoll > 30_000 && !pollers.length) return fail(res, 503, "desktop_closed", "The desktop isn't open, so nobody can answer. Open it and try again.");
+  if (who !== "full" && !VOICE_ROUTES.includes(url.pathname)) return fail(res, 403, "voice_only", "This key is a voice key: it reaches only what its own card does in the room.");
+  if (Date.now() - lastPoll > 30_000 && !pollers.length && !inHand()) return fail(res, 503, "desktop_closed", "The desktop isn't open, so nobody can answer. Open it and try again.");
   const params = Object.fromEntries(url.searchParams.entries());
   delete params.token;
   if (params.json) {
@@ -81,14 +103,16 @@ function handle(req, res) {
     clearTimeout(timer);
     json(res, status, { api: API, ...body });
   });
-  jobs.push({ id, route: url.pathname, params });
+  // a voice key always speaks as its own card, whatever `as` says
+  if (who !== "full") params.as = who.voice;
+  jobs.push({ id, route: url.pathname, params, ...(who !== "full" ? { voice: who.voice } : {}) });
   wake();
 }
 
 export const inbound = {
   configure(next) {
     const changed = next.port !== cfg.port || next.lan !== cfg.lan || next.on !== cfg.on;
-    cfg = { ...cfg, ...next };
+    cfg = { ...cfg, ...next, voices: next.voices && typeof next.voices === "object" ? next.voices : cfg.voices };
     if (!changed && server) return { ok: true, listening: true, port: cfg.port };
     if (server) {
       server.close();
@@ -109,10 +133,12 @@ export const inbound = {
     lastPoll = Date.now();
     // not listening (the server restarted since the page set it up): the page sets it up again
     if (!server) return Promise.resolve({ idle: true, off: true });
+    const hold = (j) => (j && j.route === "/v1/wait" && heldWaits.set(j.id, j), j);
     const job = jobs.shift();
-    if (job) return Promise.resolve(job);
+    if (job) return Promise.resolve(hold(job));
+    // (lastPoll is also set when a request is handed over and answered: a page busy with one is still open)
     return new Promise((resolve) => {
-      const done = (j) => resolve(j);
+      const done = (j) => resolve(hold(j));
       pollers.push(done);
       setTimeout(() => {
         pollers = pollers.filter((p) => p !== done);
@@ -120,17 +146,31 @@ export const inbound = {
       }, 25_000);
     });
   },
+  /** A page starts answering (a fresh load): the waits an earlier page held go back in line, if they're still open. */
+  hello() {
+    let n = 0;
+    for (const [id, j] of heldWaits) {
+      heldWaits.delete(id);
+      if (waiting.has(id)) (jobs.push(j), n++);
+    }
+    if (n) wake();
+    return { requeued: n };
+  },
   reply(id, status, body) {
+    lastPoll = Date.now();
+    heldWaits.delete(id);
     const w = waiting.get(id);
     if (!w) return false;
     waiting.delete(id);
     w(status, body);
     return true;
   },
-  status: () => ({ on: cfg.on, listening: Boolean(server), port: cfg.port, lan: cfg.lan }),
+  status: () => ({ on: cfg.on, listening: Boolean(server), port: cfg.port, lan: cfg.lan, voices: Object.keys(cfg.voices || {}) }),
   /** When the desktop's server stops or restarts (Vite restarts it when a server file changes): free the port, so
    *  the restarted server listens with its own code (the desktop page sets it up again by itself). */
   close() {
+    // pages waiting for the next request are let go (they'll find the server off and set it up again)
+    for (const p of pollers.splice(0)) p({ idle: true, off: true });
     if (!server) return;
     server.closeAllConnections?.();
     server.close();

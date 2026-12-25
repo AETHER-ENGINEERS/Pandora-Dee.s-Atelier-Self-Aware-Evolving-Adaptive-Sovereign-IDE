@@ -21,6 +21,8 @@ export type TurnCtx = {
   model?: string;
   /** Pictures a tool took for her to see (her browser tab): shown to the model after the tool's result. */
   seen?: { data: string; mime: string }[];
+  /** What that picture is, when it isn't her browser tab ("The picture you made"). */
+  seenAs?: string;
 };
 
 export type Tool = ToolSpec & { run: (charId: string, args: Record<string, unknown>, ctx: TurnCtx) => Promise<string> };

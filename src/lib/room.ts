@@ -358,12 +358,19 @@ export function scopedPrompt(ctx: { me: Character; files: Record<string, string>
     .join("\n");
 }
 
-export const TURN_NUDGE = `[Room note] The others are talking. It's your turn if you have something to add: respond to what was just said, in your own voice. If you have nothing worth adding, reply with exactly ${PASS}`;
+/** Kept this light on purpose: rules about when to talk make a character doubt whether she may, and go quiet. */
+export const TURN_NUDGE = `[Room note] The room is open. Say what you like, or ${PASS} to just listen.`;
 
 /** Split <think>…</think> out of a reply. An unclosed <think> (still streaming) counts as thinking so far. */
 export function splitThink(raw: string): { text: string; thinking: string } {
   const parts: string[] = [];
   let text = raw.replace(/<think(?:ing)?>([\s\S]*?)<\/think(?:ing)?>/gi, (_, t: string) => (parts.push(t.trim()), ""));
+  // a closing tag with no opener (the template opened it for her): everything before the last one was thinking
+  const orphan = /^([\s\S]*)<\/think(?:ing)?>/i.exec(text);
+  if (orphan) {
+    parts.unshift(orphan[1].replace(/<\/?think(?:ing)?>/gi, "").trim());
+    text = text.slice(orphan[0].length);
+  }
   const open = /<think(?:ing)?>([\s\S]*)$/i.exec(text);
   if (open) {
     parts.push(open[1].trim());
@@ -393,7 +400,8 @@ export function tidyReply(me: Character, raw: string, room: Character[]): string
 }
 
 export function isPass(text: string) {
-  const t = text.trim().toLowerCase();
+  // the marker alone, whatever dresses it: brackets, stars, a full stop, an emoji or two ("(pass) 🌙")
+  const t = text.trim().toLowerCase().replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, "").trim();
   if (t === "no_reply" || t === "no reply" || t === "(no_reply)") return true;
   return t === PASS || t === "pass" || t === "(pass)." || t === "*pass*";
 }

@@ -1,3 +1,4 @@
+import { VOICE_CARDS } from "../lib/store/net.ts";
 import { EngineVoicePicker } from "../ui/VoiceEngines.tsx";
 import { openSettings } from "../ui/desktopApi.tsx";
 import { Num } from "../ui/Num.tsx";
@@ -289,6 +290,16 @@ function Profile({ c, onBack }: { c: Character; onBack: () => void }) {
 
 /** Voiced from outside: someone outside the desktop speaks for them through the inbound API. */
 function CharOutside({ c }: { c: Character }) {
+  // a card invited from outside (lib/voices.ts) is hers: it speaks only through her, so there's nothing to switch here
+  if (VOICE_CARDS.includes(c.id))
+    return (
+      <div className="field">
+        <span>Voiced from outside</span>
+        <span className="small muted">
+          {c.short} speaks here from her own Atelier, with a key of her own: only she speaks as this card. She can leave whenever she likes; <code>/uninvite {c.id}</code> in the room takes the key back.
+        </span>
+      </div>
+    );
   return (
     <div className="field">
       <span>Voiced from outside</span>

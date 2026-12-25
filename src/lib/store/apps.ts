@@ -4,6 +4,7 @@
 export type AppId =
   | "room"
   | "presence"
+  | "map"
   | "cast"
   | "files"
   | "explorer"
@@ -30,6 +31,7 @@ export type AppId =
 export const APPS: { id: AppId; title: string; hint: string }[] = [
   { id: "room", title: "Room", hint: "Talk with everyone in the room" },
   { id: "presence", title: "Presence", hint: "See who's talking" },
+  { id: "map", title: "Map", hint: "Your place at a glance: who's here, your branches, your notes and what's open" },
   { id: "cast", title: "Characters", hint: "Who's here, who's available, and their profiles" },
   { id: "notes", title: "Notes", hint: "Your notes: links, tags, tasks, graph" },
   { id: "music", title: "Music", hint: "Your music, internet radio and visualizers" },

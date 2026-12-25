@@ -1,0 +1,34 @@
+/* The Map (Map.tsx). --spot is a side's colour (a look can set it), --fresh how lately a place was used, --away dims
+   what isn't tied to the place you're pointing at. */
+.map-app { display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; }
+.map-field { position: relative; flex: 1; min-height: 240px; overflow: hidden; touch-action: none; cursor: grab; user-select: none; isolation: isolate;
+  background: radial-gradient(60% 55% at 50% 48%, #17132b 0, #0c0a18 60%, #07060f 100%); }
+.map-field:active { cursor: grabbing; }
+.map-back { position: absolute; left: 0; top: 0; width: 1000px; height: 640px; object-fit: cover; transform-origin: 0 0; opacity: .8; pointer-events: none; }
+.map-spot { position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; border: 0; background: none; color: #ece8f6; font: inherit; pointer-events: none; opacity: var(--away, 1); outline: none; }
+/* the place itself, centred on its point; the name hangs below */
+.map-spot .face { position: absolute; width: var(--size); height: var(--size); left: calc(var(--size) / -2); top: calc(var(--size) / -2); display: grid; place-items: center; border-radius: 50%; filter: brightness(calc(.5 + .5 * var(--fresh, 1))) saturate(calc(.45 + .55 * var(--fresh, 1))); }
+.map-spot .face::before { content: ""; position: absolute; inset: -14%; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--spot) calc(12% + 22% * var(--fresh, 1)), transparent) 0, transparent 70%); }
+/* pictures are painted on near-black, and the soft edge lets them sit on the map without a frame */
+.map-art { position: absolute; left: -25%; top: -25%; width: 150%; height: 150%; max-width: none; object-fit: cover; mix-blend-mode: screen; -webkit-mask: radial-gradient(circle closest-side, #000 72%, transparent 100%); mask: radial-gradient(circle closest-side, #000 72%, transparent 100%); }
+.map-spot .avatar { position: relative; box-shadow: 0 0 0 2px color-mix(in srgb, var(--spot) 70%, transparent), 0 0 18px color-mix(in srgb, var(--spot) 35%, transparent); }
+.map-disc { position: relative; display: grid; place-items: center; width: 82%; height: 82%; border-radius: 50%; color: var(--spot); background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--spot) 26%, #12101f), #12101f 75%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--spot) 45%, transparent); }
+.map-spot .name { position: absolute; top: calc(var(--size) / 2 + 3px); left: 0; transform: translateX(-50%); width: max-content; max-width: 136px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; text-shadow: 0 0 5px #07060f, 0 0 5px #07060f, 0 1px 2px #000; opacity: calc(.6 + .4 * var(--fresh, 1)); }
+.map-spot.home .name, .map-spot.hub .name { font-size: 14px; font-weight: 600; color: var(--spot); }
+.map-spot.here .name { color: var(--spot); font-weight: 600; }
+.map-spot.here .face::before { inset: -22%; background: radial-gradient(circle, color-mix(in srgb, var(--spot) 62%, transparent) 0, transparent 70%); }
+.map-spot.live .face::before { inset: -40%; background: radial-gradient(circle, color-mix(in srgb, var(--spot) 85%, #fff) 0, transparent 68%); animation: map-breathe 1.8s ease-in-out infinite; }
+.map-spot:focus-visible .face { outline: 2px solid var(--accent); outline-offset: 4px; }
+.map-tip { position: absolute; left: 12px; bottom: 10px; max-width: calc(100% - 64px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #b9b2cc; text-shadow: 0 0 4px #07060f, 0 0 4px #07060f; pointer-events: none; }
+.map-all { position: absolute; right: 8px; bottom: 6px; }
+.map-list { flex: 1; overflow-y: auto; padding: 12px; }
+.map-list h3 { margin: 14px 4px 4px; font-size: .85em; color: var(--muted); }
+.map-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 5px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.map-row:hover { background: var(--raise); }
+.map-row .face { display: grid; place-items: center; width: 38px; height: 38px; flex: none; overflow: hidden; border-radius: 50%; background: #0c0a18; filter: brightness(calc(.6 + .4 * var(--fresh, 1))); }
+.map-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-row.here .name { color: var(--spot); font-weight: 600; }
+.map-row.live .face { box-shadow: 0 0 0 2px var(--spot); }
+.map-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 14px; border-top: 1px solid var(--line); }
+@keyframes map-breathe { 50% { opacity: .45; transform: scale(.86); } }
+@media (prefers-reduced-motion: reduce) { .map-spot.live .face::before { animation: none; } }

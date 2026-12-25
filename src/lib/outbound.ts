@@ -117,9 +117,17 @@ export async function outbound(url: string, init: OutInit = {}, via: Via = "desk
     ...(init.hopGuard ? { hopGuard: init.hopGuard } : {}),
     ...(init.body instanceof Uint8Array ? { bodyB64: b64(init.body) } : init.body != null ? { body: init.body } : {}),
   };
-  const r = await fetch("/api/relay", { method: "POST", body: JSON.stringify(job), signal: init.signal });
+  await relaySlot(init.signal);
+  let r: Response;
+  try {
+    r = await fetch("/api/relay", { method: "POST", body: JSON.stringify(job), signal: init.signal });
+  } catch (e) {
+    relayDone();
+    throw e;
+  }
   const status = Number(r.headers.get("X-Relay-Status") || 0);
   if (!status) {
+    relayDone();
     const j = (await r.json().catch(() => ({}))) as { error?: string };
     throw new Error(j.error || `The desktop relay answered ${r.status}.`);
   }
@@ -130,7 +138,77 @@ export async function outbound(url: string, init: OutInit = {}, via: Via = "desk
     /* none */
   }
   const empty = status === 204 || status === 304 || init.method === "HEAD";
-  return new Response(empty ? null : r.body, { status: status < 200 || status > 599 ? 502 : status, headers });
+  if (empty || !r.body) relayDone();
+  return new Response(empty || !r.body ? null : heldUntilRead(r.body), { status: status < 200 || status > 599 ? 502 : status, headers });
+}
+
+// A browser opens at most six connections to the desktop, and a model's answer streams through the relay for minutes.
+// With several characters thinking at once, those streams used every connection, and the page could no longer ask for
+// the inbound API's next request (outside voices were told "the desktop isn't open"). So at most RELAY_OPEN relayed
+// requests are open at a time; the next waits for one to finish. A slot is held until its answer has been read to the
+// end (or cancelled), and let go after ten minutes whatever happens.
+const RELAY_OPEN = 4;
+let relayOpen = 0;
+const relayQueue: (() => void)[] = [];
+async function relaySlot(signal?: AbortSignal | null) {
+  if (signal?.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
+  while (relayOpen >= RELAY_OPEN) {
+    // waiting for a slot; a request cancelled meanwhile leaves the line at once (and never takes a wake-up meant for
+    // the next one: that starved the whole line while characters cancelled requests)
+    const woken = await new Promise<boolean>((res) => {
+      const wake = () => (signal?.removeEventListener("abort", gone), res(true));
+      const gone = () => {
+        const i = relayQueue.indexOf(wake);
+        if (i >= 0) relayQueue.splice(i, 1);
+        res(false);
+      };
+      relayQueue.push(wake);
+      signal?.addEventListener("abort", gone, { once: true });
+    });
+    if (!woken) throw signal?.reason ?? new DOMException("Aborted", "AbortError");
+  }
+  relayOpen++;
+}
+function relayDone() {
+  relayOpen = Math.max(0, relayOpen - 1);
+  relayQueue.shift()?.();
+}
+function heldUntilRead(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    relayDone();
+  };
+  const timer = setTimeout(finish, 600_000);
+  // an answer that goes quiet for three minutes mid-stream (a model server that hung) is stalled: it's cancelled, so
+  // its slot doesn't sit taken for the full ten minutes
+  const STALL = 180_000;
+  return new ReadableStream<Uint8Array>({
+    async pull(c) {
+      try {
+        let idle = 0;
+        const { value, done: end } = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, no) => (idle = window.setTimeout(() => no(new Error("The answer stopped coming (nothing for three minutes).")), STALL))),
+        ]).finally(() => clearTimeout(idle));
+        if (end) {
+          finish();
+          c.close();
+        } else c.enqueue(value);
+      } catch (e) {
+        finish();
+        void reader.cancel(e).catch(() => undefined);
+        c.error(e);
+      }
+    },
+    cancel(reason) {
+      finish();
+      return reader.cancel(reason);
+    },
+  });
 }
 
 const hostOf = (url: string) => {

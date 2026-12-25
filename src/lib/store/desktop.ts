@@ -81,6 +81,8 @@ export type DockPrefs = {
   size: number;
   /** Names under the icons. */
   labels: boolean;
+  /** Painted pictures for icons (the default); false for line icons. */
+  painted?: boolean;
   items: DockItem[];
   /** Set once Notes has been offered a place in the dock. */
   notesAdded?: boolean;
@@ -90,6 +92,7 @@ export type DockPrefs = {
   browserAdded?: boolean;
   vectorAdded?: boolean;
   explorerAdded?: boolean;
+  mapAdded?: boolean;
   theaterAdded?: boolean;
 };
 
@@ -98,7 +101,7 @@ export const DOCK_DEFAULT: DockPrefs = {
   autoHide: false,
   size: 46,
   labels: false,
-  items: ["room", "presence", "cast", "|", "notes", "music", "files", "journal", "terminal", "games", "letters", "studio", "|", "connections", "sentry", "keys", "settings", "|", "hangout", "classic"],
+  items: ["room", "presence", "map", "cast", "|", "notes", "music", "files", "journal", "terminal", "games", "letters", "studio", "|", "connections", "sentry", "keys", "settings", "|", "hangout", "classic"],
 };
 
 export type LibView = "grid" | "covers" | "list" | "compact";
@@ -145,7 +148,11 @@ export function withNotes(d: DockPrefs): DockPrefs {
     const at = items.indexOf("games");
     items.splice(at < 0 ? items.length : at + 1, 0, "letters");
   }
-  return { ...d, items, lettersAdded: true, notesAdded: true, musicAdded: true, createAdded: true, browserAdded: true, vectorAdded: true, explorerAdded: true, theaterAdded: true };
+  if (!items.includes("map") && !d.mapAdded) {
+    const at = items.indexOf("cast");
+    items.splice(at < 0 ? Math.min(1, items.length) : at, 0, "map");
+  }
+  return { ...d, items, mapAdded: true, lettersAdded: true, notesAdded: true, musicAdded: true, createAdded: true, browserAdded: true, vectorAdded: true, explorerAdded: true, theaterAdded: true };
 }
 
 export function defaultWins(): Record<AppId, Win> {
@@ -163,6 +170,7 @@ export function defaultWins(): Record<AppId, Win> {
     presence: W(presX, 12, presW, presH, true),
     cast: W(12, 12, castW || 260, Math.max(320, vh - 20), wide),
     files: W(140, 80, 760, 520),
+    map: W(130, 24, Math.min(940, vw - 40), Math.min(620, vh - 40)),
     explorer: W(120, 40, Math.min(1000, vw - 40), Math.min(640, vh - 10)),
     notes: W(110, 30, Math.min(1080, vw - 40), Math.min(700, vh - 10)),
     music: W(150, 40, Math.min(960, vw - 40), Math.min(620, vh - 10)),

@@ -3,7 +3,7 @@
 import { relFor, withRel } from "./people.ts";
 import type { Character } from "./characters.ts";
 import { desk, type OutsideMail } from "./store.ts";
-import { credential, explainError, listModels, pickModel, scopeOf, streamOnce, type Connection, type Turn, loadedWindow, modelWindow } from "./model.ts";
+import { credential, explainError, listModels, pickModel, scopeOf, streamOnce, type Connection, type Turn, loadedWindow, modelWindow, seesPictures } from "./model.ts";
 import { allowed, blockedBecause } from "./privacy.ts";
 import { memoryForPrompt } from "./vecmem.ts";
 import { catsNote } from "./cats.ts";
@@ -37,7 +37,7 @@ import { currentChat } from "./chats.ts";
 import { roomName } from "./rooms.ts";
 import { compact, shouldCompact } from "./context.ts";
 import { fitTurns, isCtxError, learnLimit, learnedLimit, sizeOf } from "./ctxfit.ts";
-import { missedNote, missedTool } from "./missedTool.ts";
+import { missedNote, missedTool, wordsOnly } from "./missedTool.ts";
 import { ACT_NOTE, CLAIM_NOTE, MOVE_NOTE, SAY_NOTE, claimsMove, claimsTool, claimsWorld, saidNothing, stripRecords, toldDoing, toldNote } from "./deskRecord.ts";
 import { bookFor, bookHeader, parseScene, redactKeys, sceneText } from "./storybook.ts";
 import { allKeyValues, envFor } from "./residentKeys.ts";
@@ -515,7 +515,14 @@ async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
         if (!result.toolCalls.length) {
           // she meant to call a tool and didn't: the desk says so plainly, once a turn, and she goes on from there
           const parts = splitThink(result.text);
-          const missed = !noteGiven && step < maxSteps ? missedTool(`${result.thinking}\n${parts.thinking}`, parts.text, tools.map((t) => t.name)) : null;
+          // (asked for words only, her words are the whole answer: nothing to check them against)
+          const asked = [...desk().messages].reverse().find((m) => m.kind === "human" || (m.kind === "character" && !!m.outside));
+          const talkOnly = !seated && !!asked && wordsOnly(asked.text);
+          // (pictures came with the message: she's looking at them already, so "I'm looking" needs no tool. Jade took back
+          // having seen six she had in front of her, 2026-12-18)
+          const pictured = !seated && !!opts.images?.length;
+          const offered = tools.map((t) => t.name).filter((n) => !(pictured && n === "game_screen"));
+          const missed = !talkOnly && !noteGiven && step < maxSteps ? missedTool(`${result.thinking}\n${parts.thinking}`, parts.text, offered) : null;
           // her whole answer stayed inside her thinking (a model that never closed it): nobody saw it, so the desk says so
           const unsaid = !missed && !heardGiven && !opts.nudge && !parts.text.trim() && `${result.thinking}${parts.thinking}`.trim().length > 40;
           if (unsaid) {
@@ -544,7 +551,7 @@ async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
             continue;
           }
           // she describes using a tool, and none ran in this reply: the desk says so, once, and her words stay shown
-          const claimed = !missed && !claimGiven && step < maxSteps && tools.length > 0 && !used.some((u) => !u.desk) && claimsTool(parts.text);
+          const claimed = !talkOnly && !pictured && !missed && !claimGiven && step < maxSteps && tools.length > 0 && !used.some((u) => !u.desk) && claimsTool(parts.text);
           if (claimed) {
             claimGiven = true;
             used.push({ name: "reply", ok: false, note: "described tool use, but no tool ran", out: CLAIM_NOTE, desk: true });
@@ -578,7 +585,7 @@ async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
           // when nothing ran this turn and her words tell of doing something (Dee, 2026-12-07: "Reading the close now…
           // I have the close", with no read run, went unflagged because this only watched game seats).
           // (only her own fresh claims count: see toldDoing in deskRecord.ts)
-          const saidDone = !seated && tools.length > 0 && !used.some((u) => !u.desk) && toldDoing(parts.text);
+          const saidDone = !talkOnly && !seated && tools.length > 0 && !used.some((u) => !u.desk) && toldDoing(parts.text);
           if (!missed && (seated || saidDone) &&!truthGiven && step < maxSteps && parts.text.trim().length > 80) {
             truthGiven = true;
             const said = (u: { note: string; args?: unknown }) => `${u.note}${u.args ? ` ${String(u.args).replace(/\s+/g, " ").slice(0, 120)}` : ""}`;
@@ -668,13 +675,19 @@ async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
         // picture, so the conversation doesn't fill up with old ones
         if (ctx.seen?.length) {
           for (const t of turns) if (t.role === "user" && t.images?.length && t.content === SEEN) (t.content = SEEN_BEFORE), delete t.images;
-          turns.push({ role: "user", content: SEEN, images: ctx.seen });
+          if (!ctx.seenAs) turns.push({ role: "user", content: SEEN, images: ctx.seen });
+          // a picture she made or asked to see: shown if her model has eyes, and said plainly if it hasn't. Before, she
+          // got only its file name, and described a picture she'd never seen (Dee, 2026-12-18)
+          else if (await seesPictures(conn, keyFor(conn, me.id), model)) turns.push({ role: "user", content: `[${ctx.seenAs}, as it looks]`, images: ctx.seen });
+          else turns.push({ role: "user", content: `[${ctx.seenAs} is there, but it couldn't be shown to your model, so you haven't seen it]` });
           ctx.seen = undefined;
+          ctx.seenAs = undefined;
         }
         // tool_search may have loaded more tools for the next step.
         if (ai.tools && result.toolCalls.some((c) => c.name === "tool_search")) tools = toolsFor(ctx);
       }
-      const text = tidyReply(me, final, room);
+      // a pass marker on a line of its own before or after real words ("(pass)\n\n…", "…\n\n(pass)") is dropped, not shown
+      const text = tidyReply(me, final, room).replace(/^\s*\((?:pass|no_reply)\)\.?(?:\s*[\p{Extended_Pictographic}\ufe0f])*\s*\n/iu, "").replace(/(?:\s*\((?:pass|no_reply)\)|\n\s*(?:pass|no_reply))\.?(?:\s*[\p{Extended_Pictographic}\ufe0f])*\s*$/iu, "").trim();
       const pass = isPass(text) || (!text && !used.length);
       // (a turn where she used her own seat's controls keeps her thinking to herself: it may hold her secret)
       const thinking = used.some((u) => u.name === "game_seat_act") ? "" : [thought, splitThink(final).thinking].filter(Boolean).join("\n\n").trim();
@@ -824,7 +837,7 @@ export async function speakAs(charId: string, text: string) {
   if (!c?.outside) throw new Error("That character isn't voiced from outside.");
   const clean = text.trim();
   if (!clean) return;
-  const blocked = s.weigh(clean, "desk", "keyholder");
+  const blocked = s.weigh(clean, "desk", "keyholder", true);
   const id = s.post({ kind: "character", who: c.id, name: c.short, text: clean, source: "desk", outside: true });
   if (blocked) return s.notice(blocked);
   const msg = desk().messages.find((m) => m.id === id);
@@ -837,7 +850,7 @@ export async function say(text: string, from?: string, extra: { files?: Attachme
   const clean = text.trim();
   if (!clean && !extra.files?.length) return;
   const role = from ? "keyholder" : s.role();
-  const blocked = s.weigh(clean || "(files)", "desk", role);
+  const blocked = s.weigh(clean || "(files)", "desk", role, !!from);
   const name = from ?? shownName();
   const id = s.post({ kind: "human", who: from ? `api:${from}` : s.session ?? "you", name, text: clean, source: "desk", files: extra.files?.length ? extra.files : undefined });
   if (blocked) {

@@ -40,8 +40,19 @@
     flush();
   };
 
+  // Vector keeps its pictures sealed on disk and opens them only for its own window (its vmedia address, with a token it
+  // draws at launch). This is that window, so it fetches one for the desktop's page; the token stays here.
+  let media = null;
+  async function openMedia(m) {
+    media ||= T.core.invoke("get_platform_features").then((f) => f.vmedia);
+    const base = await media.catch((e) => ((media = null), Promise.reject(e)));
+    const r = await fetch(`${base}/${m.media}`, { headers: { Range: m.range } });
+    return { status: r.status, type: r.headers.get("content-type"), range: r.headers.get("content-range"), ...enc(await r.arrayBuffer()) };
+  }
+
   async function handle(m) {
     try {
+      if (m.media) return void send({ id: m.id, ok: await openMedia(m) });
       if (m.sub) {
         if (!subs.has(m.sub)) subs.set(m.sub, await T.event.listen(m.sub, (e) => send({ event: m.sub, payload: e.payload })));
         return;

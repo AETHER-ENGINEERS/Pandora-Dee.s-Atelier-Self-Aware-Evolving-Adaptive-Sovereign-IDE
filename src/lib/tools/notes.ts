@@ -37,14 +37,39 @@ function notePathForWrite(raw: string): string {
 
 export const NOTES_TOOLS: Tool[] = [
   {
+    name: "vault_files",
+    description:
+      "List what's in a folder of the shared vault: pictures, notes and every other file, with folders marked. Use it to find pictures that were made (Pictures/made/<album>), a game's files, or anything files_list can't see (files_list shows your own file space, not the vault).",
+    parameters: obj({ folder: { type: "string", description: "A vault folder, e.g. Pictures/made or Stories/paper-theatre; empty for the top" } }),
+    run: async (_id, a) => {
+      const folder = cleanVaultPath(str(a.folder)).replace(/\/+$/, "");
+      const r = await fetch(`/api/vault/list?path=${encodeURIComponent(folder)}`).catch(() => null);
+      if (!r?.ok) return `There's no vault folder called ${folder || "(top)"}.`;
+      const items = (await r.json()) as { name: string; dir: boolean; size: number }[];
+      if (!items.length) return `${folder || "The vault's top"} is empty.`;
+      const shown = items.filter((x) => !x.name.startsWith(".")).slice(0, 200);
+      return `${folder || "The vault's top"}:\n` + shown.map((x) => (x.dir ? `${x.name}/` : `${x.name} (${x.size < 1024 ? x.size + " B" : Math.round(x.size / 1024) + " KB"})`)).join("\n") + (items.length > shown.length ? `\n… and ${items.length - shown.length} more` : "");
+    },
+  },
+  {
     name: "note_read",
-    description: "Read a note in the shared vault ({{PERSON_NAME}}'s and yours), by path or name. Long notes come in parts: use offset to read on.",
+    description: "Read a note in the shared vault ({{PERSON_NAME}}'s and yours), by path or name, or any other text file there (Map/look.json, a .txt…). Long ones come in parts: use offset to read on.",
     parameters: obj({ path: { type: "string", description: "e.g. Projects/Plan.md, or just Plan" }, offset: { type: "number", description: "Character to start from (for long notes)" } }, ["path"]),
     run: async (_id, a) => {
       await loadNotes();
       const p = findNote(str(a.path));
-      if (!p) return `There's no note called ${str(a.path)}. Try notes_search.`;
-      const text = useNotes.getState().texts[p] ?? "";
+      let text: string;
+      if (p) text = useNotes.getState().texts[p] ?? "";
+      else {
+        // not a markdown note: any other text file in the vault (Map/look.json, a .txt, a .csv…) is read as it is;
+        // note_write can make those, and a read that said "no such note" made a write that worked look like it failed
+        const want = cleanVaultPath(str(a.path));
+        const other = /\.(json|txt|csv|tsv|toml|ya?ml|xml|ini|log|html?|css|js|svg)$/i.test(want) ? await fetch(`/api/vault/file?path=${encodeURIComponent(want)}`).catch(() => null) : null;
+        if (!other?.ok) return `There's no note or text file called ${str(a.path)} in the vault. Try notes_search (it looks through notes; files_list shows your own file space, not the vault).`;
+        text = await other.text();
+        const from = Math.max(0, Number(a.offset) || 0);
+        return `${want}${from ? ` (from character ${from})` : ""}:\n${text.slice(from, from + 16000)}${from + 16000 < text.length ? `\n… ${text.length - from - 16000} more characters: read again with offset ${from + 16000}` : ""}`;
+      }
       const from = Math.max(0, Number(a.offset) || 0);
       const part = text.slice(from, from + 16000);
       return `${p}${from ? ` (from character ${from})` : ""}:\n${part}${from + 16000 < text.length ? `\n… ${text.length - from - 16000} more characters: read again with offset ${from + 16000}` : ""}`;

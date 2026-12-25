@@ -63,6 +63,12 @@
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw "error" in j ? j.error : `Vector answered ${r.status}`;
+    // where this page finds Vector's pictures: through the desktop (GET /api/vector-host/media/…), since Vector's own
+    // address for them only works inside its window
+    if (cmd === "get_platform_features" && j.ok && "vmedia" in j.ok) {
+      const at = `${location.origin}${API}/media`;
+      return { ...j.ok, vmedia: at, vcache: `${at}/c` };
+    }
     return decOut(j.ok);
   }
 

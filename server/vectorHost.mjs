@@ -28,6 +28,8 @@ export function createVectorHost(dataDir) {
   const exe = () => process.env.PDD_VECTOR_HOST_EXE || path.join(appDir(), process.platform === "win32" ? "vector.exe" : "vector");
   let proc = null;
   let token = "";
+  // each start is a run of its own: the page opens Vector's app again when the run changes, so the app logs in again
+  let run = "";
   let lastPoll = 0;
   let nextId = 1;
   const queue = []; // for the bridge to take
@@ -65,6 +67,7 @@ export function createVectorHost(dataDir) {
       built: fs.existsSync(exe()),
       build: build(),
       running: Boolean(proc),
+      run,
       connected: Boolean(proc) && Date.now() - lastPoll < 35_000,
       log: log.slice(-20),
       trail: trail.slice(),
@@ -72,10 +75,14 @@ export function createVectorHost(dataDir) {
   }
 
   /** Starts the host (once); `port` is this server's, for the bridge to reach. */
-  function start(port) {
+  function start(port, again = false) {
     if (proc) return status();
+    if (again) log.push("[host] Started again after the desktop's server reloaded.");
     if (!fs.existsSync(exe())) throw Object.assign(new Error("Vector's host build isn't here yet: build it with vector-host/build.mjs."), { status: 404 });
     token = crypto.randomBytes(24).toString("base64url");
+    run = crypto.randomBytes(6).toString("hex");
+    // started: after a reload of the server (a code change, an update) it's started again (plugin.mjs)
+    globalThis.__pddVectorHostPort = port;
     // a fresh run: forget whatever was waiting for the last one
     for (const [, p] of pending) p.reject(new Error("Vector restarted."));
     pending.clear();
@@ -111,6 +118,7 @@ export function createVectorHost(dataDir) {
   }
 
   function stop() {
+    globalThis.__pddVectorHostPort = 0;
     proc?.kill();
     proc = null;
     token = "";
@@ -146,7 +154,7 @@ export function createVectorHost(dataDir) {
           const p = pending.get(m.id);
           pending.delete(m.id);
           clearTimeout(p.timer);
-          note(`${"err" in m ? "✗" : "✓"} ${p.cmd} ${Date.now() - p.at} ms${"err" in m ? `: ${String(m.err).slice(0, 120)}` : ""}`);
+          if (!p.quiet) note(`${"err" in m ? "✗" : "✓"} ${p.cmd} ${Date.now() - p.at} ms${"err" in m ? `: ${String(m.err).slice(0, 120)}` : ""}`);
           if ("err" in m) p.reject(Object.assign(new Error(String(m.err)), { fromVector: true, value: m.err }));
           else p.resolve(m.ok);
         }
@@ -166,6 +174,60 @@ export function createVectorHost(dataDir) {
       note(`→ ${cmd}`);
       post({ id, cmd, args });
     });
+  }
+
+  /** A part of one of Vector's own pictures or media, opened by Vector (they're sealed on disk): `what` is what comes
+   *  after its vmedia address, `c/<cache file>` or a media hash. */
+  function openMedia(what, range) {
+    if (!proc) return Promise.reject(Object.assign(new Error("Vector isn't running."), { status: 409 }));
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => (pending.delete(id), reject(Object.assign(new Error("Vector didn't answer."), { status: 504 }))), 60_000);
+      // (not in the trail: a page of people is hundreds of these)
+      pending.set(id, { resolve, reject, timer, cmd: "media", at: Date.now(), quiet: true });
+      post({ id, media: what, range });
+    });
+  }
+
+  /** GET …/media/<what>: the picture, or the part of a video the player asks for. Vector answers at most 4 MB at a
+   *  time, so a whole file is put together here from its parts. */
+  async function media(req, res, what) {
+    if (!/^(c\/)?[\w%.~!$&'()*+,;=:@/-]{1,2000}$/.test(what) || /(^|\/)\.\.?(\/|$)/.test(what)) throw Object.assign(new Error("That isn't one of Vector's pictures."), { status: 400 });
+    const asked = /^bytes=\d+-\d*$/.test(String(req.headers.range || "")) ? String(req.headers.range) : "";
+    let gone = false;
+    res.on("close", () => (gone = true));
+    let part = await openMedia(what, asked || "bytes=0-");
+    const bytes = (p) => Buffer.from(String(p.__b64 || ""), "base64");
+    const span = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(part.range || "");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
+    if ((part.status !== 206 && part.status !== 200) || (part.status === 206 && !span)) {
+      res.statusCode = part.status === 206 ? 502 : part.status;
+      return void res.end();
+    }
+    let body = bytes(part);
+    const total = span ? Number(span[3]) : body.length;
+    res.setHeader("Content-Type", part.type || "application/octet-stream");
+    res.setHeader("Accept-Ranges", "bytes");
+    // a cache file's name comes from its address, so it can be kept a while; held media says no-store and stays that way
+    res.setHeader("Cache-Control", what.startsWith("c/") ? "private, max-age=3600" : "no-store");
+    if (asked) {
+      res.statusCode = part.status;
+      if (span) res.setHeader("Content-Range", part.range);
+      res.setHeader("Content-Length", body.length);
+      return void res.end(body);
+    }
+    res.statusCode = 200;
+    res.setHeader("Content-Length", total);
+    for (let at = body.length; ; at += body.length) {
+      if (gone) return;
+      if (!res.write(body)) await new Promise((go) => (res.once("drain", go), res.once("close", go)));
+      if (at >= total || !body.length) break;
+      part = await openMedia(what, `bytes=${at}-`);
+      if (part.status !== 206) return void res.destroy();
+      body = bytes(part);
+    }
+    res.end();
   }
 
   function emit(event, payload) {
@@ -239,5 +301,5 @@ export function createVectorHost(dataDir) {
     return { text, ext };
   }
 
-  return { status, start, stop, bridge, invoke, emit, connect, subscribe, assetPath, upload, uiFile };
+  return { status, start, stop, bridge, invoke, emit, connect, subscribe, media, assetPath, upload, uiFile };
 }
