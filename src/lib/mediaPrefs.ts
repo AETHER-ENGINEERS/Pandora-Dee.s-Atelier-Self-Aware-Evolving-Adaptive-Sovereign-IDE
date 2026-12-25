@@ -19,6 +19,9 @@ export type ImageEngine = {
   /** ComfyUI: your own workflow in API format, with {{prompt}} {{negative}} {{seed}} {{width}} {{height}} {{steps}} where they go. */
   workflow?: string;
   steps?: number;
+  /** Any of the engine's own API settings (Draw Things: guidance_scale, sampler, shift, …), sent with every request;
+   *  a request's own settings win over these (Settings › engines, or a tool's `settings`). */
+  settings?: Record<string, unknown>;
   via?: Via;
   enabled: boolean;
 };
@@ -32,6 +35,8 @@ export type SongEngine = {
   keyName?: string;
   /** mlx-serve: the music model (e.g. MiniMax-Music3-MLX-Serve-8bit); ACE-Step: which model (blank: its default). */
   model?: string;
+  /** Any of the engine's own API settings, sent with every song (a request's own settings win). */
+  settings?: Record<string, unknown>;
   via?: Via;
   enabled: boolean;
 };

@@ -56,6 +56,24 @@ export function localRefusal(at, local) {
   return ok ? "" : `${host} is on this computer or the local network, which a character's request doesn't reach unless it's listed in Connections → Web → Local addresses.`;
 }
 
+/** Node's own fetch gives up when an answer hasn't begun after five minutes, whatever the job's timeout (a picture
+ *  queued behind others on Draw Things: "UND_ERR_HEADERS_TIMEOUT", while the picture was still being painted, so the
+ *  character asked again and the queue grew; 2026-12-25). A pool made like Node's own, waiting up to the hour a job may
+ *  take; the job's own timer still decides. (Node doesn't export its fetch's Agent; its default pool is one, and is
+ *  there once anything has been fetched.) */
+let longPool;
+function pool() {
+  const own = globalThis[Symbol.for("undici.globalDispatcher.1")];
+  if (!longPool && own?.constructor) {
+    try {
+      longPool = new own.constructor({ headersTimeout: 3_600_000, bodyTimeout: 3_600_000 });
+    } catch {
+      longPool = null;
+    }
+  }
+  return longPool || undefined;
+}
+
 /** job: { url, method, headers, body (text), bodyB64, via: "node" | "curl" | "python", timeout (seconds),
  *        noRedirect (a key is in it: redirects come back as they are), hopGuard: { local } (a character's own request) }
  *  guard: for requests from outside the desktop's page (paired Classic): async (url) → why it's refused, or "".
@@ -94,7 +112,7 @@ export async function relay(req, res, job, guard = null) {
         for (let hop = 0; ; hop++) {
           const why = await guard(at);
           if (why) return fail(res, why, 403);
-          r = await fetch(at, { method: m, headers, body: b, signal: ctrl.signal, redirect: "manual" });
+          r = await fetch(at, { method: m, headers, body: b, signal: ctrl.signal, redirect: "manual", dispatcher: pool() });
           const next = r.status >= 300 && r.status < 400 && r.headers.get("location");
           if (!next || noRedirect) break;
           if (hop >= 10) return fail(res, "Too many redirects.", 502);
@@ -103,7 +121,7 @@ export async function relay(req, res, job, guard = null) {
           // as browsers do: 303 (and 301/302 after POST) become GET without a body
           if (r.status === 303 || ((r.status === 301 || r.status === 302) && m === "POST")) (m = "GET"), (b = undefined);
         }
-      } else r = await fetch(url, { method, headers, body, signal: ctrl.signal, redirect: noRedirect ? "manual" : "follow" });
+      } else r = await fetch(url, { method, headers, body, signal: ctrl.signal, redirect: noRedirect ? "manual" : "follow", dispatcher: pool() });
       begin(res, r.status, Object.fromEntries(r.headers));
       if (r.body) Readable.fromWeb(r.body).on("error", () => res.end()).pipe(res);
       else res.end();

@@ -27,7 +27,7 @@ import { VECTOR_TOOL, DISCORD_TOOL, DISCORD_HISTORY, NOTIFY } from "./tools/mess
 import { APPS } from "./tools/apps.ts";
 import { mcpTools } from "./tools/mcp.ts";
 import { NOTES_TOOLS } from "./tools/notes.ts";
-import { CATS_TOOL, MUSIC_TOOL, MAKE_PICTURE, MAKE_SONG, LOOK_AT_PICTURE, CUT_OUT_PICTURE } from "./tools/media.ts";
+import { CATS_TOOL, MUSIC_TOOL, MAKE_PICTURE, MAKE_SONG, LOOK_AT_PICTURE, CUT_OUT_PICTURE, ENGINE_SETTINGS } from "./tools/media.ts";
 export { cleanPath, type Scope, type TurnCtx } from "./tools/shared.ts";
 export { addJournal, addToMemory, forgetMemory, memoryLines } from "./tools/memory.ts";
 
@@ -63,6 +63,7 @@ export function toolsFor(ctx: TurnCtx): Tool[] {
   if (s.media.characterTools) {
     if (s.media.images.some((e) => e.enabled)) list.push(MAKE_PICTURE);
     if (s.media.songs.some((e) => e.enabled)) list.push(MAKE_SONG);
+    if (s.media.images.some((e) => e.enabled) || s.media.songs.some((e) => e.enabled)) list.push(ENGINE_SETTINGS);
   }
   if (s.backup.url) list.push(BACKUP);
   list.push(...mcpTools(ctx));

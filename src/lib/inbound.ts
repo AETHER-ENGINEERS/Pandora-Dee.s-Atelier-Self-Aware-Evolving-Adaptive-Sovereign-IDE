@@ -202,7 +202,7 @@ async function handle(job: Job) {
     if (p.as && !who) return reply(job.id, 404, err("unknown_character", "No character voiced from outside has that id or name."));
     const { pictureFor } = await import("./tools/media.ts");
     try {
-      const made = await pictureFor(who?.id ?? "API", { prompt, size: p.size, leave_out: p.leave_out ?? p.negative, inspiration: p.inspiration, album: p.album });
+      const made = await pictureFor(who?.id ?? "API", { prompt, size: p.size, leave_out: p.leave_out ?? p.negative, inspiration: p.inspiration, album: p.album, settings: p.settings });
       if (typeof made === "string") return reply(job.id, 409, err("no_engine", made));
       let data: string | undefined;
       if (p.data === "1") {
@@ -223,7 +223,7 @@ async function handle(job: Job) {
     if (p.as && !who) return reply(job.id, 404, err("unknown_character", "No character voiced from outside has that id or name."));
     const { MAKE_SONG } = await import("./tools/media.ts");
     try {
-      const note = await MAKE_SONG.run(who?.id ?? "API", { title: p.title, style: p.style, lyrics: p.lyrics ?? "", seconds: p.seconds ? Number(p.seconds) : undefined, inspiration: p.inspiration }, { charId: who?.id ?? "API", scope: "locksmith", source: "desk", loaded: new Set() });
+      const note = await MAKE_SONG.run(who?.id ?? "API", { title: p.title, style: p.style, lyrics: p.lyrics ?? "", seconds: p.seconds ? Number(p.seconds) : undefined, inspiration: p.inspiration, settings: p.settings }, { charId: who?.id ?? "API", scope: "locksmith", source: "desk", loaded: new Set() });
       const started = !/^No song engine/.test(String(note));
       return reply(job.id, started ? 202 : 409, started ? { ok: true, started: true, note } : err("no_engine", String(note)));
     } catch (e) {

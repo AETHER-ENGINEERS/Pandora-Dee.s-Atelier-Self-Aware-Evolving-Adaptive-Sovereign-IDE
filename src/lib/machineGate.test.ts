@@ -13,24 +13,31 @@ test("what a request is", () => {
   assert.equal(workOf("http://mac:11434/api/chat", "POST", '{"model":"qwen3.8:27b"}'), "think");
 });
 
-test("a picture waits for the thinking to finish, then runs alone; thinking waits for it", async () => {
+test("talking goes first: a picture waits for the model calls; a model call waits only for the picture being made", async () => {
   const g = createGate();
   const endChat = await g.enter("mac", "think");
   let painting = false;
   const pic = g.enter("mac", "make").then((end) => ((painting = true), end));
+  const pic2 = g.enter("mac", "make");
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(painting, false, "the picture waits while a model is answering");
-  let chatted = false;
-  const chat2 = g.enter("mac", "think").then((end) => ((chatted = true), end));
-  await new Promise((r) => setTimeout(r, 5));
-  assert.equal(chatted, false, "once a picture is waiting, new model calls wait behind it (no starving the picture)");
+  const endChat2 = await g.enter("mac", "think");
+  assert.deepEqual(g.state("mac"), { think: 2, make: 0, waiting: ["make", "make"] }, "pictures in line don't hold the talking");
   endChat();
+  endChat2();
   const endPic = await pic;
-  assert.equal(painting, true);
-  assert.deepEqual(g.state("mac"), { think: 0, make: 1, waiting: ["think"] });
+  assert.equal(painting, true, "with nobody talking, the first picture starts");
+  let chatted = false;
+  const chat3 = g.enter("mac", "think").then((end) => ((chatted = true), end));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(chatted, false, "a model call waits for the picture being made");
   endPic();
-  (await chat2)();
-  assert.equal(chatted, true, "after the picture, the model calls go on");
+  const endChat3 = await chat3;
+  assert.equal(chatted, true, "then talks before the next picture");
+  assert.deepEqual(g.state("mac"), { think: 1, make: 0, waiting: ["make"] });
+  endChat3();
+  (await pic2)();
+  assert.deepEqual(g.state("mac"), { think: 0, make: 0, waiting: [] });
 });
 
 test("other machines aren't held, and a cancelled wait leaves the line", async () => {
