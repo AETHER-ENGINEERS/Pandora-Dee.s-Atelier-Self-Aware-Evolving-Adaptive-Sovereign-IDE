@@ -7,9 +7,11 @@
 
 export type Work = "think" | "make" | "free";
 
-/** What a request to a machine is: a picture or song being made, a model thinking, or something quick. */
-export function workOf(url: string, method = "GET"): Work {
+/** What a request to a machine is: a picture or song being made, a model thinking, or something quick. A cloud model
+ *  reached through the machine's Ollama (a model named …:cloud or …-cloud) thinks elsewhere, so it's never held. */
+export function workOf(url: string, method = "GET", body?: string): Work {
   if (method.toUpperCase() === "GET") return "free";
+  if (body && /"model"\s*:\s*"[^"]*[:-]cloud"/.test(body)) return "free";
   let path = "";
   try {
     path = new URL(url).pathname;

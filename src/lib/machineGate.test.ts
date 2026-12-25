@@ -9,6 +9,8 @@ test("what a request is", () => {
   assert.equal(workOf("http://mac:11434/api/chat", "POST"), "think");
   assert.equal(workOf("http://mac:11434/api/embed", "POST"), "think");
   assert.equal(workOf("http://mac:11434/api/tags"), "free", "a quick question is never held");
+  assert.equal(workOf("http://mac:11434/api/chat", "POST", '{"model":"kimi-k2.7-code:cloud","messages":[]}'), "free", "a cloud model doesn't use the machine");
+  assert.equal(workOf("http://mac:11434/api/chat", "POST", '{"model":"qwen3.8:27b"}'), "think");
 });
 
 test("a picture waits for the thinking to finish, then runs alone; thinking waits for it", async () => {

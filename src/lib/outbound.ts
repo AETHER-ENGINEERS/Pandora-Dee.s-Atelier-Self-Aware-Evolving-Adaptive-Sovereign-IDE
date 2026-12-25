@@ -92,7 +92,7 @@ const originOf = (url: string) => {
  *  server blocks the page and resending can't do anything twice (see safeToResend). Each machine does one kind of
  *  work at a time (machineGate.ts): a picture or song waits for the model calls there to finish, and runs alone. */
 export async function outbound(url: string, init: OutInit = {}, via: Via = "desktop"): Promise<Response> {
-  const kind = workOf(url, init.method ?? "GET");
+  const kind = workOf(url, init.method ?? "GET", typeof init.body === "string" ? init.body : undefined);
   if (kind === "free") return sendNow(url, init, via);
   let host = "";
   try {
@@ -112,22 +112,34 @@ export async function outbound(url: string, init: OutInit = {}, via: Via = "desk
     end();
     return r;
   }
-  // the turn lasts until the answer has been read to the end (a streamed chat, a picture's bytes), or is dropped
+  // the turn lasts until the answer has been read to the end (a streamed chat, a picture's bytes), or is dropped.
+  // An answer nobody goes on reading (only its status looked at) frees the machine after a minute untouched.
   const reader = r.body.getReader();
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const untouched = () => {
+    clearTimeout(idle);
+    idle = setTimeout(end, 60_000);
+  };
+  untouched();
   const body = new ReadableStream<Uint8Array>({
     async pull(c) {
+      clearTimeout(idle);
       try {
         const { value, done } = await reader.read();
+        if (!done) untouched();
         if (done) {
+          clearTimeout(idle);
           end();
           c.close();
         } else c.enqueue(value);
       } catch (e) {
+        clearTimeout(idle);
         end();
         c.error(e);
       }
     },
     cancel(reason) {
+      clearTimeout(idle);
       end();
       return reader.cancel(reason);
     },
