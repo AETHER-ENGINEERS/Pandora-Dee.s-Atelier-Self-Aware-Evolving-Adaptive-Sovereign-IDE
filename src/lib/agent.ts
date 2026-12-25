@@ -48,7 +48,7 @@ import { record } from "./trajectories.ts";
 import { isSeatView, shrinkOlderViews } from "./seatViews.ts";
 import { DEFAULT_WINDOW, PLAY_STEPS, RUNAWAY_NOTE, WRAP_STEPS, playNote, runaway, timeToWrap, wrapNote } from "./playRoom.ts";
 import { fserveOn, parseCommand, serveCommand } from "./fserve.ts";
-import { isImage, promptParts, splitThink, type Attachment, type PromptContext, type ToolUse } from "./room.ts";
+import { isImage, mentioned, promptParts, splitThink, type Attachment, type PromptContext, type ToolUse } from "./room.ts";
 
 let controller: AbortController | null = null;
 let running = false;
@@ -749,6 +749,29 @@ async function withRun(fn: () => Promise<void>) {
   }
 }
 
+/** Whether anything is left open for her, by her own quick-decisions model (decide.ts): false is listening, true or
+ *  null (no such model, or it couldn't answer) is her turn. */
+async function leftToSay(c: Character): Promise<boolean | null> {
+  const recent = desk()
+    .messages.filter((m) => (m.kind === "character" || m.kind === "human") && !m.pass && m.text)
+    .slice(-10)
+    .map((m) => `${m.name}: ${m.text.replace(/\s+/g, " ").slice(0, 600)}`)
+    .join("\n");
+  return import("./decide.ts").then((d) => d.hasMoreToSay(c.id, c.short, recent, controller?.signal)).catch(() => null);
+}
+
+/** Whether another character's message is hers to answer: a question to her by name always is; anything else is
+ *  weighed by her quick-decisions model on the newest message (decide.ts worthAnswering). */
+async function worthIt(c: Character, msg: Message): Promise<boolean | null> {
+  if (/\?/.test(msg.text) && mentioned(msg.text, [c]).length) return true;
+  const said = desk().messages.filter((m) => (m.kind === "character" || m.kind === "human") && !m.pass && m.text && m.id !== msg.id);
+  const earlier = said
+    .slice(-10)
+    .map((m) => `${m.name}: ${m.text.replace(/\s+/g, " ").slice(0, 600)}`)
+    .join("\n");
+  return import("./decide.ts").then((d) => d.worthAnswering(c.id, c.short, earlier, `${msg.name}: ${msg.text.replace(/\s+/g, " ").slice(0, 1500)}`, controller?.signal)).catch(() => null);
+}
+
 /** A round where each other character may add something, governed by the loop breaker. True if anyone spoke.
  *  With `alone` and one character in the room, she may carry on after herself. */
 async function rounds(lastSpeaker: string, alone = false): Promise<boolean> {
@@ -763,13 +786,7 @@ async function rounds(lastSpeaker: string, alone = false): Promise<boolean> {
     for (const c of order) {
       if (controller?.signal.aborted || desk().flood.shut) return spoke;
       // her quick-decisions model says first whether she has anything left to say; a no is listening, nothing posted
-      const recent = desk()
-        .messages.filter((m) => (m.kind === "character" || m.kind === "human") && !m.pass && m.text)
-        .slice(-10)
-        .map((m) => `${m.name}: ${m.text.replace(/\s+/g, " ").slice(0, 600)}`)
-        .join("\n");
-      const more = await import("./decide.ts").then((d) => d.hasMoreToSay(c.id, c.short, recent, controller?.signal)).catch(() => null);
-      if (more === false) continue;
+      if ((await leftToSay(c)) === false) continue;
       const r = await takeTurn(c, { nudge: true, scope: "locksmith" });
       if (!r.ok) return (roundFailed = true), spoke;
       if (!r.text) continue;
@@ -831,8 +848,13 @@ async function respond(msg: Message, instruction?: string) {
   await withRun(async () => {
     await guard(who[0]?.id ?? s.focus);
     let last = "";
+    // another character speaking (one voiced from outside, like Pandora Dee Fae) is answered the way free talk is:
+    // only by those with something left to say, so two goodnights don't echo each other all night (2026-12-25). A
+    // person's message always gets its answer.
+    const fromCharacter = msg.kind === "character";
     for (const c of who) {
       if (controller?.signal.aborted) return;
+      if (fromCharacter && (await worthIt(c, msg)) === false) continue;
       const r = await takeTurn(c, { scope: "locksmith", instruction, images: images.length ? images : undefined });
       if (!r.ok) return;
       if (r.text) last = c.id;
