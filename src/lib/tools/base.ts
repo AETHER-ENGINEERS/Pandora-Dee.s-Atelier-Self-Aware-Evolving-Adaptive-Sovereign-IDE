@@ -224,7 +224,14 @@ ${(await gameScreen.read(id)).slice(0, 4000) || "(the screen has no readable tex
       if (!gameScreen.hasSeat(id)) return "You have no seat of your own in this app (seats may be off for it), so there's no screen of yours to use.";
       const sentAt = Date.now();
       const kind = a.do === "type" || a.do === "choose" || a.do === "use" ? a.do : "click";
-      const r = await gameScreen.act(id, { do: kind, target: str(a.target), ...(a.text !== undefined ? { text: str(a.text) } : {}), ...(a.enter ? { enter: true } : {}) });
+      const ask = { target: str(a.target), ...(a.text !== undefined ? { text: str(a.text) } : {}), ...(a.enter ? { enter: true } : {}) };
+      let r = await gameScreen.act(id, { do: kind, ...ask });
+      // no button by that name: maybe it's one of the game's actions ("enter" in Vexel, Fae,
+      // 2026-12-25: "No control called 'enter'"), so try it as one before saying no
+      if (!r.ok && kind === "click") {
+        const asAction = await gameScreen.act(id, { do: "use", ...ask });
+        if (asAction.ok) r = asAction;
+      }
       if (!r.ok) return r.said;
       await new Promise((res) => setTimeout(res, 700));
       const said = g.kind === "xdc" && g.scope ? appSaid(g.scope, aiAddr(id, g.scope), sentAt).map((l) => l.text) : [];

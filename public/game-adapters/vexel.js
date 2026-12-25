@@ -638,6 +638,87 @@ export default {
         return s ? `Holding ${n.item(s.id)}.` : `Slot ${i + 1} is empty: your hand is empty now.`;
       },
     },
+    // Building big in creative, the way a person with a builder's tool would: shapes by coordinates, sent to everyone
+    // in the world like any placed block (G.edit). Asked for by the user, 2026-12-25 ("make it even more awesome"),
+    // so a character can raise a lighthouse or a harbour without a thousand single clicks.
+    build: {
+      help: 'in creative, build shapes at once, one command a line (or separated by ";"); coordinates as numbers, or "~" for where you stand ("~3" is 3 more): "set X Y Z block", "box X1 Y1 Z1 X2 Y2 Z2 block" (add "hollow" for walls, floor and roof only, or "walls" for walls only), "cylinder X Y Z radius height block" (add "hollow" for a tube), "disc X Y Z radius block", "clear X1 Y1 Z1 X2 Y2 Z2". Blocks by name: stone_bricks, wool_red, glass, planks, dark_planks, glowstone, lantern, fence, torch, water, and the rest of Vexel\'s blocks',
+      async run(text) {
+        const g = ready();
+        if (g.mode !== "creative") return 'Building shapes is for creative mode: say "/gamemode creative" first (the say action).';
+        const base = location.href.replace(/[^/]*$/, "");
+        const b = await import(base + "js/blocks.js");
+        const byName = new Map();
+        for (const [k, id] of Object.entries(b.B)) byName.set(k.toLowerCase(), id);
+        for (const [id, def] of Object.entries(b.BLOCKS || {})) if (def && def.label && !byName.has(def.label.toLowerCase().replace(/\s+/g, "_"))) byName.set(def.label.toLowerCase().replace(/\s+/g, "_"), Number(id));
+        const block = (w) => {
+          const k = String(w || "").toLowerCase().replace(/[\s-]+/g, "_");
+          if (byName.has(k)) return byName.get(k);
+          // "red wool" and "wool red" both
+          const parts = k.split("_");
+          if (parts.length === 2 && byName.has(parts[1] + "_" + parts[0])) return byName.get(parts[1] + "_" + parts[0]);
+          return null;
+        };
+        const p = g.player;
+        const here = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)];
+        const num = (w, axis) => {
+          const t = String(w);
+          if (t.startsWith("~")) return here[axis] + (Number(t.slice(1)) || 0);
+          const v = Number(t);
+          return Number.isFinite(v) ? Math.round(v) : NaN;
+        };
+        let placed = 0;
+        const put = (x, y, z, id) => {
+          if (g.world.get(x, y, z) === id) return;
+          g.edit(x, y, z, id);
+          placed++;
+        };
+        const said = [];
+        const lines = String(text).split(/[;\n]+/).map((l) => l.trim()).filter(Boolean);
+        if (!lines.length) return "Give shapes to build, one a line: set, box, cylinder, disc or clear (the action's help has the forms).";
+        for (const line of lines) {
+          const w = line.split(/\s+/);
+          const cmd = w[0].toLowerCase();
+          const flag = w[w.length - 1].toLowerCase();
+          const before = placed;
+          if (cmd === "set") {
+            const [x, y, z] = [num(w[1], 0), num(w[2], 1), num(w[3], 2)], id = block(w[4]);
+            if ([x, y, z].some(Number.isNaN) || id === null) { said.push(`"${line}": set X Y Z block`); continue; }
+            put(x, y, z, id);
+          } else if (cmd === "box" || cmd === "clear") {
+            const c = [num(w[1], 0), num(w[2], 1), num(w[3], 2), num(w[4], 0), num(w[5], 1), num(w[6], 2)];
+            const id = cmd === "clear" ? 0 : block(w[7]);
+            if (c.some(Number.isNaN) || id === null) { said.push(`"${line}": ${cmd === "clear" ? "clear X1 Y1 Z1 X2 Y2 Z2" : "box X1 Y1 Z1 X2 Y2 Z2 block"}${id === null ? ` (no block called "${w[7]}")` : ""}`); continue; }
+            const [x0, x1] = [Math.min(c[0], c[3]), Math.max(c[0], c[3])], [y0, y1] = [Math.min(c[1], c[4]), Math.max(c[1], c[4])], [z0, z1] = [Math.min(c[2], c[5]), Math.max(c[2], c[5])];
+            const hollow = cmd === "box" && flag === "hollow", walls = cmd === "box" && flag === "walls";
+            for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
+              const side = x === x0 || x === x1 || z === z0 || z === z1, cap = y === y0 || y === y1;
+              if (walls && !side) continue;
+              if (hollow && !side && !cap) continue;
+              put(x, y, z, id);
+            }
+          } else if (cmd === "cylinder" || cmd === "disc") {
+            const [cx, cy, cz] = [num(w[1], 0), num(w[2], 1), num(w[3], 2)], r = Number(w[4]);
+            const h = cmd === "disc" ? 1 : Number(w[5]), id = block(cmd === "disc" ? w[5] : w[6]);
+            if ([cx, cy, cz, r, h].some(Number.isNaN) || id === null) { said.push(`"${line}": ${cmd === "disc" ? "disc X Y Z radius block" : "cylinder X Y Z radius height block"}`); continue; }
+            const tube = cmd === "cylinder" && flag === "hollow";
+            const inside = (d, rr) => d <= rr * rr + rr * 0.8;
+            for (let dx = -r - 1; dx <= r + 1; dx++) for (let dz = -r - 1; dz <= r + 1; dz++) {
+              const d = dx * dx + dz * dz;
+              if (!inside(d, r) || (tube && inside(d, r - 1))) continue;
+              for (let y = cy; y < cy + h; y++) put(cx + dx, y, cz + dz, id);
+            }
+          } else {
+            said.push(`"${line}": no such shape (set, box, cylinder, disc, clear)`);
+            continue;
+          }
+          if (placed === before) said.push(`"${line}": nothing changed (already so)`);
+        }
+        g.tick(2);
+        try { g.saveNow && (await g.saveNow()); } catch (e) { /* saved with the next autosave */ }
+        return `Built: ${placed} block${placed === 1 ? "" : "s"} changed, seen by everyone in this world.${said.length ? "\n" + said.join("\n") : ""}`;
+      },
+    },
     say: {
       help: 'say something in Vexel\'s own chat (others in the world see it over your head), or a command starting with "/", like "/time day"',
       run(text) {
