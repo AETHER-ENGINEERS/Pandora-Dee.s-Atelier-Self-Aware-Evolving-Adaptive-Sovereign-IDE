@@ -64,7 +64,8 @@ import { createHomeLink } from "./homeLink.mjs";
 import { createWatch } from "./watch.mjs";
 import { routeIndex } from "./routes.mjs";
 import { MIME, NEXT, readBody, send, serveFile } from "./respond.mjs";
-import { API_ROUTES, macOutside, mediaOutside, run } from "./routes/index.mjs";
+import { API_ROUTES, hearthOutside, macOutside, mediaOutside, run } from "./routes/index.mjs";
+import { createHearthMount } from "./hearthMount.mjs";
 
 export function deskServer() {
   let root = process.cwd();
@@ -289,6 +290,12 @@ export function deskServer() {
     }
   };
   const PAGES_ONLY = "Keys are handed only to SEASIDE's own pages, not to other programs.";
+  // HEARTH, Pandora's disk-native Atelier home, at /hearth/* when set up (server/hearthMount.mjs). SEASIDE vouches only
+  // for its own desk page on this computer: not the apps' address, not a page in toddler mode, not another program.
+  const hearth = createHearthMount({
+    readConfig,
+    trust: (req) => (onThisPc(req) && !isAppHost(req) && fromOwnPage(req) && !req.headers[KID_HEADER] ? "owner" : null),
+  });
 
   // what every route in server/routes/ is handed: the server's parts, the data folder, and who is asking
   const ctx = {
@@ -360,6 +367,7 @@ export function deskServer() {
     viaTailnet,
     fromOwnPage,
     PAGES_ONLY,
+    hearth,
   };
 
   async function api(req, res, url) {
@@ -433,6 +441,8 @@ export function deskServer() {
       if ((await macOutside(ctx, req, res, url)) !== NEXT) return;
       // SEASIDE as the share source: the shared media folder at /media/ for other devices (routes/mediaShare.mjs)
       if ((await mediaOutside(ctx, req, res, url)) !== NEXT) return;
+      // HEARTH at /hearth/*: its own handler, its own keys (routes/hearth.mjs)
+      if ((await hearthOutside(ctx, req, res, url)) !== NEXT) return;
       // a plain page with no scripts: can this device reach the desktop at all? (for phones that can't open it)
       if (url.pathname === "/hello") {
         const ua = String(req.headers["user-agent"] || "").replace(/</g, "&lt;");

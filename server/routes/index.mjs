@@ -29,6 +29,7 @@
 //   inbound.mjs     /api/inbound: the inbound API for other programs
 //   mediaShare.mjs  /api/media-share: the shared media folder (an SMB share on the Mac, or a folder served from this PC)
 //   canvas.mjs      /api/canvas: Draw Things' canvas question, held until the person at the desktop answers
+//   hearth.mjs      /api/hearth, and /hearth/* outside /api: HEARTH, Pandora's disk-native Atelier home, when set up
 //   run.mjs         /run/<id>/…, /games/…, /game-adapters/… on the apps' own address (outside /api)
 //
 // Every route is handed c, the server's shared context (made in plugin.mjs): its parts (music, theater, files, …),
@@ -61,10 +62,12 @@ import * as games from "./games.mjs";
 import * as inbound from "./inbound.mjs";
 import * as canvas from "./canvas.mjs";
 import * as mediaShare from "./mediaShare.mjs";
+import * as hearth from "./hearth.mjs";
 
 /** The /api route files, in the order they're asked. */
-export const API_ROUTES = [system, studio, voices, modules, terminal, characters, mcp, ngit, signin, relay, create, vault, vector, engine, desk, devices, theater, library, files, mac, music, luanti, heart, games, inbound, canvas, mediaShare];
+export const API_ROUTES = [system, studio, voices, modules, terminal, characters, mcp, ngit, signin, relay, create, vault, vector, engine, desk, devices, theater, library, files, mac, music, luanti, heart, games, inbound, canvas, mediaShare, hearth];
 
 export { outside as macOutside } from "./mac.mjs";
 export { outside as mediaOutside } from "./mediaShare.mjs";
+export { outside as hearthOutside } from "./hearth.mjs";
 export { run } from "./run.mjs";
