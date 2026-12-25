@@ -140,7 +140,7 @@ test("backups drop secrets and get a free id", () => {
   }
 });
 
-import { scopedPrompt, isPass as passes } from "./room.ts";
+import { scopedPrompt, isPass as passes, passAside } from "./room.ts";
 
 test("someone else on a bridge never gets their person's memory or journal", () => {
   const files = { "SOUL.md": "# Dee\nI'm Dee.", "MEMORY.md": "- The locksmith's door code is 1234", "journal/2026-10-25.md": "Private day" };
@@ -533,4 +533,17 @@ test("a character voiced from outside is found by id, name, short name, or a slu
   // another character's names never match her, and nothing matches an empty as=
   for (const as of ["pandora-dee", "Pandora Dee", "dee", "noe", "", "-", "pandora-dee-fae-2"]) assert.ok(!answersTo(fae, as), as);
   assert.ok(answersTo(dee, "pandora-dee") && !answersTo(dee, "pandora-dee-fae"));
+});
+
+test("a pass with a few words on its line is still a pass (its words are an aside)", () => {
+  assert.equal(passAside("(pass) — sprite's on the table, stage is waiting. I'll look when it moves. 🌱🏮❄️🎭"), "sprite's on the table, stage is waiting. I'll look when it moves. 🌱🏮❄️🎭");
+  assert.equal(passAside("(passes, lantern lit, sprite on the table) Still waiting for the stage to move."), "Still waiting for the stage to move.");
+  assert.equal(passAside("(passes the turn, but keeps the lantern lit) The frost sprite sits on the table."), "The frost sprite sits on the table.");
+  assert.equal(passAside("(pass)\n\nActually, one thing: the kale is frosted."), null, "a marker on its own line before real words is her speaking");
+  assert.equal(passAside("(passes, lantern lit)\n\nListening. The frost holds her corner. 🌱🏮❄️🎭"), "Listening. The frost holds her corner. 🌱🏮❄️🎭", "a described pass keeps its aside on the next line");
+  assert.equal(passAside("(pass)\n\n🌱🏮❄️🎭"), "🌱🏮❄️🎭");
+  assert.equal(passAside("(passes, lantern lit)"), "");
+  assert.equal(passAside("Passing to Claude to place her in scene one."), null);
+  assert.equal(passAside("Pass the watering can, Jade."), null);
+  assert.equal(passAside("(pass) — one thing.\nAnd a second line with more."), null, "more than a line is speech");
 });

@@ -10,6 +10,7 @@ import { catsNote } from "./cats.ts";
 import {
   TURN_NUDGE,
   isPass,
+  passAside,
   scopedPrompt,
   loopCheck,
   loopNotice,
@@ -687,10 +688,13 @@ async function takeTurn(me: Character, opts: TurnOpts): Promise<TurnResult> {
         if (ai.tools && result.toolCalls.some((c) => c.name === "tool_search")) tools = toolsFor(ctx);
       }
       // a pass marker on a line of its own before or after real words ("(pass)\n\n…", "…\n\n(pass)") is dropped, not shown
-      const text = tidyReply(me, final, room).replace(/^\s*\((?:pass|no_reply)\)\.?(?:\s*[\p{Extended_Pictographic}\ufe0f])*\s*\n/iu, "").replace(/(?:\s*\((?:pass|no_reply)\)|\n\s*(?:pass|no_reply))\.?(?:\s*[\p{Extended_Pictographic}\ufe0f])*\s*$/iu, "").trim();
-      const pass = isPass(text) || (!text && !used.length);
+      const tidy = tidyReply(me, final, room);
+      const text = tidy.replace(/^\s*\((?:pass|no_reply)\)\.?(?:\s*[\p{Extended_Pictographic}\ufe0f])*\s*\n/iu, "").replace(/(?:\s*\((?:pass|no_reply)\)|\n\s*(?:pass|no_reply))\.?(?:\s*[\p{Extended_Pictographic}\ufe0f])*\s*$/iu, "").trim();
+      // a pass with a few words on its line ("(pass) — still holding") is a pass; the words stay with it as her aside
+      const aside = passAside(tidy);
+      const pass = aside !== null || isPass(text) || (!text && !used.length);
       // (a turn where she used her own seat's controls keeps her thinking to herself: it may hold her secret)
-      const thinking = used.some((u) => u.name === "game_seat_act") ? "" : [thought, splitThink(final).thinking].filter(Boolean).join("\n\n").trim();
+      const thinking = used.some((u) => u.name === "game_seat_act") ? "" : [thought, splitThink(final).thinking, aside ? `(passed) ${aside}` : ""].filter(Boolean).join("\n\n").trim();
       patch({ text: pass ? "" : text, pass, via: `${conn.label} · ${model}${paceLine(paces)}`, tools: used.length ? used : undefined, thinking: thinking || undefined });
       resting.delete(conn.id);
       setBusy(me.id, null);
@@ -758,6 +762,14 @@ async function rounds(lastSpeaker: string, alone = false): Promise<boolean> {
     let anyone = false;
     for (const c of order) {
       if (controller?.signal.aborted || desk().flood.shut) return spoke;
+      // her quick-decisions model says first whether she has anything left to say; a no is listening, nothing posted
+      const recent = desk()
+        .messages.filter((m) => (m.kind === "character" || m.kind === "human") && !m.pass && m.text)
+        .slice(-10)
+        .map((m) => `${m.name}: ${m.text.replace(/\s+/g, " ").slice(0, 600)}`)
+        .join("\n");
+      const more = await import("./decide.ts").then((d) => d.hasMoreToSay(c.id, c.short, recent, controller?.signal)).catch(() => null);
+      if (more === false) continue;
       const r = await takeTurn(c, { nudge: true, scope: "locksmith" });
       if (!r.ok) return (roundFailed = true), spoke;
       if (!r.text) continue;

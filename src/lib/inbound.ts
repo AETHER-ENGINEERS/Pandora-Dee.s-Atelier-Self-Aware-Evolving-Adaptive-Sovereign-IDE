@@ -7,6 +7,7 @@ import { isRunning, outsideInbox, replyAsOutside, say, speakAs } from "./agent.t
 import { chatList, currentChat, loadChat } from "./chats.ts";
 import { holdsHeart } from "./heart.ts";
 import { BASE } from "./tools/base.ts";
+import type { Message } from "./room.ts";
 import { scopeOf, uninvite, voiceHashes } from "./voices.ts";
 
 type Job = { id: string; route: string; params: Record<string, string>; voice?: string };
@@ -19,6 +20,10 @@ async function reply(id: string, status: number, body: Record<string, unknown>) 
   await fetch("/api/inbound/reply", { method: "POST", body: JSON.stringify({ id, status, body }) });
 }
 
+/** Per character voiced from outside: messages that were still being written when her last wait was answered. A reply
+ *  here is posted when she starts and filled in as she goes, so its time is earlier than the answer's `now`: without
+ *  this it would never be heard (Jade asked Fae a question, 2026-12-24, and it never reached her). */
+const heldBack = new Map<string, Set<string>>();
 const err = (code: string, message: string) => ({ ok: false, error: { code, message } });
 
 /** A character voiced from outside, by id or name. */
@@ -121,8 +126,13 @@ async function handle(job: Job) {
     const after = Number(p.after) || Date.now();
     // the server holds the caller for `timeout` seconds (300 when not given); answer a little before it gives up
     const until = Date.now() + Math.max(1, (Number(p.timeout) || 300) - 5) * 1000;
-    // a turn that only used tools has no words: nothing to hear
-    const fresh = () => desk().messages.filter((m) => m.kind !== "notice" && !m.pass && m.who !== c.id && (m.at ?? 0) > after && Boolean(m.text?.trim()));
+    // a turn that only used tools has no words: nothing to hear. A reply still being written here waits until it's done
+    // (her model's name goes on it when it is), so nobody hears half a sentence, and it's heard even though it began
+    // before `after`.
+    const later = heldBack.get(c.id) ?? new Set<string>();
+    const writing = (m: Message) => m.kind === "character" && !m.outside && !m.via && Boolean(desk().busy[m.who]);
+    const due = (m: Message) => m.kind !== "notice" && m.who !== c.id && ((m.at ?? 0) > after || later.has(m.id));
+    const fresh = () => desk().messages.filter((m) => due(m) && !m.pass && Boolean(m.text?.trim()) && !writing(m));
     let rows = fresh();
     let mail = outsideInbox(c.id);
     while (!rows.length && !mail.length && Date.now() < until) {
@@ -131,6 +141,8 @@ async function handle(job: Job) {
       mail = outsideInbox(c.id);
     }
     const now = desk();
+    const sent = new Set(rows.map((m) => m.id));
+    heldBack.set(c.id, new Set(now.messages.filter((m) => due(m) && !sent.has(m.id) && !m.pass && writing(m)).map((m) => m.id)));
     return reply(job.id, 200, {
       ok: true,
       character: c.id,

@@ -145,7 +145,7 @@ export const LOOK_AT_PICTURE: Tool = {
 export const CUT_OUT_PICTURE: Tool = {
   name: "cut_out_picture",
   description:
-    "Cut the subject out of a picture in the vault whose background is plain (a plant painted on white, a figure on flat black): the background becomes see-through, so the subject can stand on a scene, a game board or a map. Saved beside it as a PNG. Same-coloured parts inside the subject (a white flower, dark hair) are kept.",
+    "Cut the subject out of a picture in the vault whose background is plain (a figure on flat black, a plant on a plain dark colour): the background becomes see-through, so the subject can stand on a scene, a game board or a map. Saved beside it as a PNG. Same-coloured parts inside the subject (a white flower, dark hair) are kept. When you make a picture to cut out, ask for a plain black or dark background: on white, the picture model washes pale and light subjects out (a frost fairy on white lost her face; on black she kept it).",
   parameters: obj(
     {
       path: { type: "string", description: "The picture's path in the vault, such as Pictures/made/basil.png" },

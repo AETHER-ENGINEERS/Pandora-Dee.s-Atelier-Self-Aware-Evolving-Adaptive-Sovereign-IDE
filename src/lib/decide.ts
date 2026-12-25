@@ -65,6 +65,29 @@ export async function toldMoreThanRan(charId: string, reply: string, ran: string
   return !recap;
 }
 
+/** Free talk: whether she has something left to say, judged by her own quick-decisions model before she's given a
+ *  turn, so she isn't asked to speak or say "pass" every round (the user, 2026-12-24: "so long as there's something
+ *  left to say it should be able to be said … in a way that they don't feel pressed to say pass"). Asked both ways
+ *  and compared, like toldMoreThanRan. Only when she has a quick-decisions model set (Cast › her page); null when
+ *  there's none or it can't answer, and then she's given her turn as before. */
+export async function hasMoreToSay(charId: string, name: string, recent: string, signal?: AbortSignal): Promise<boolean | null> {
+  const pick = desk().charPrefs[charId]?.decider;
+  if (!pick?.connection || !desk().model.connections.some((x) => x.id === pick.connection && x.enabled)) return null;
+  const state = `A shared room where several characters talk. The latest of what was said, oldest first:\n${recent}\n\n${name} is one of them.`;
+  try {
+    // Kitti on tonight's room (yes to "open" minus yes to "finished"): work under way 0.47 and 0.38, an open question
+    // 0.36; "keeping the mic warm while Claude works" 0.25, "still holding" 0.13, goodnights -0.50. ("Does she have
+    // something new to say?" leaned no even on an open question, so it's asked about what's open instead.)
+    const [open, done] = await decide(charId, state, [
+      { kind: "yesno", ask: `Is there anything left open here that ${name} could add to: a question, an idea, a reply nobody has given?` },
+      { kind: "yesno", ask: "Is the conversation finished for now?" },
+    ], signal);
+    return open.scored && done.scored ? open.probs[0] - done.probs[0] > 0.3 : open.pick === 0 && done.pick === 1;
+  } catch {
+    return null;
+  }
+}
+
 /** Whose seat a request came from: only a character's own seat frame (Games.tsx marks it) asks for her. */
 const seatOf = (src: MessageEventSource | null) => [...document.querySelectorAll<HTMLIFrameElement>("iframe.game-seat")].find((f) => f.contentWindow === src)?.dataset.seat;
 
