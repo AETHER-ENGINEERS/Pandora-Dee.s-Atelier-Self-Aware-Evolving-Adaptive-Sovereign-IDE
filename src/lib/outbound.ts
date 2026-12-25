@@ -3,6 +3,8 @@
 // rule that blocks pages from reading answers from servers that don't opt in (AICord, most SearXNG
 // setups, many MCP servers). The request itself is the same either way.
 
+import { gate, workOf } from "./machineGate.ts";
+
 export type Via = "desktop" | "curl" | "python" | "browser";
 
 export const VIA_OPTIONS: { id: Via; label: string; hint: string }[] = [
@@ -87,8 +89,53 @@ const originOf = (url: string) => {
 };
 
 /** Send a request the chosen way. Answers like fetch() does. "browser" falls back to the desktop relay when the
- *  server blocks the page and resending can't do anything twice (see safeToResend). */
+ *  server blocks the page and resending can't do anything twice (see safeToResend). Each machine does one kind of
+ *  work at a time (machineGate.ts): a picture or song waits for the model calls there to finish, and runs alone. */
 export async function outbound(url: string, init: OutInit = {}, via: Via = "desktop"): Promise<Response> {
+  const kind = workOf(url, init.method ?? "GET");
+  if (kind === "free") return sendNow(url, init, via);
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return sendNow(url, init, via);
+  }
+  const end = await gate.enter(host, kind, init.signal);
+  let r: Response;
+  try {
+    r = await sendNow(url, init, via);
+  } catch (e) {
+    end();
+    throw e;
+  }
+  if (!r.body) {
+    end();
+    return r;
+  }
+  // the turn lasts until the answer has been read to the end (a streamed chat, a picture's bytes), or is dropped
+  const reader = r.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      try {
+        const { value, done } = await reader.read();
+        if (done) {
+          end();
+          c.close();
+        } else c.enqueue(value);
+      } catch (e) {
+        end();
+        c.error(e);
+      }
+    },
+    cancel(reason) {
+      end();
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers });
+}
+
+async function sendNow(url: string, init: OutInit, via: Via): Promise<Response> {
   if (via === "browser") {
     const origin = originOf(url);
     // an http server from an https page is blocked before anything is sent: straight to the relay
